@@ -4,7 +4,7 @@
   // This is the version of the JavaScript actually running in this tab.
   // Build-info can update while an old tab stays open, so never use that
   // separate file as evidence that the currently executing code is new.
-  const APP_CODE_VERSION = "20.0.8";
+  const APP_CODE_VERSION = "20.0.9";
   function isNewerPublishedVersion(published) {
     if (typeof published !== "string" || !/^\d+\.\d+\.\d+$/.test(published)) return false;
     const currentParts = APP_CODE_VERSION.split(".").map(Number);
@@ -102,10 +102,9 @@
       // Persist a valid delay; older installs receive the new 2-second default.
       saved.computerDelay = [0,1,2,3].includes(Number(saved.computerDelay)) &&
         saved.computerDelay !== null && saved.computerDelay !== "" ? Number(saved.computerDelay) : 2;
-      // v20.0.7: Spaced Squares is the sole playable rule set.
-      // Earlier v20.0.6 installs may have persisted Easy/Standard in localStorage.
-      // Never allow those old selections to restore four-in-a-row victories.
-      saved.version = "spaced";
+      // v20.0.9: two spaced-shape rule sets only. Previously saved Easy/Standard
+      // modes become the new Standard (Spaced Squares Only), without restoring lines.
+      saved.version = saved.version === "advanced" ? "advanced" : "spaced";
       return { ...defaultSettings(), ...saved };
     } catch (_) { return defaultSettings(); }
   }
@@ -168,7 +167,7 @@
     const red=CORNERS.filter(i=>reserve.locked[i]==="black");
     const blue=CORNERS.filter(i=>reserve.locked[i]==="white");
     if(red.length!==2||blue.length!==2)throw Error("Invalid four-special setup");
-    const heldRequirements=[0,1].map(()=>settings.version==="spaced" ? ({
+    const heldRequirements=[0,1].map(()=>spacedMode() ? ({
       // Before the first non-placement action, the colours have no assigned task.
       // Both players have one special of each colour; the first action fixes
       // which special qualifies for Move and which for Jump for both players.
@@ -198,8 +197,8 @@
       heldCorners: [null,null], // obsolete v18 compatibility slot
       heldRequirements,
       completedRequirements: [{move:false,jump:false},{move:false,jump:false}],
-      // Decision turns per player: count a free-choice Place/Move/Jump, never
-      // automatic or compulsory placements made as consequences of an action.
+      // All completed board actions per player, including compulsory placements.
+      // Automatic returns of qualification specials and colour choices do not count.
       turnCounts: [0, 0],
       sharedQualificationColours: null,
       pendingReturnKind:null,
@@ -255,14 +254,10 @@
       winningCells: [...s.winningCells]
     };
   }
-  // The first held-piece responder only gets a decision turn when Place
-  // AND Move are both available. If they MUST Place, it is compulsory.
-  function isDecisionTurn() {
-    return !state.consequence || (state.consequence.type === "two-held-choice" &&
-      currentBoardActions().includes("Move"));
-  }
-  function countPlayedTurn(shouldCount = true) {
-    if (shouldCount) state.turnCounts[state.currentPlayer] += 1;
+  // Count every successfully completed board action (Place, Move or Jump),
+  // including compulsory follow-up placements in the two-held exchanges.
+  function countPlayedTurn() {
+    state.turnCounts[state.currentPlayer] += 1;
   }
   function checkpoint() {
     if (!settings.undo || state.winner !== null) return;
@@ -305,27 +300,47 @@
 
   function blockedAnchors() { return []; }
 
-  function spacedMode() { return settings.version === "spaced"; }
+  // Both live versions use shared qualification colours and neutral Moves.
+  function spacedMode() { return settings.version === "spaced" || settings.version === "advanced"; }
+  function advancedMode() { return settings.version === "advanced"; }
   // Genuinely spaced axis-aligned squares: four equal-colour vertices,
   // sides 2..5 board intervals. No 2x2, line or diamond wins.
   const SPACED_SQUARES = R.AXIS_SQUARES.filter(pattern =>
     Math.abs((pattern[1] % 6) - (pattern[0] % 6)) >= 2);
+  // 45-degree squares (diamonds) with TWO grid intervals between
+  // consecutive vertices, excluding compact 3x3 diamonds (radius 1).
+  // On a 6x6 board the only spaced radius is 2: four possible diamonds.
+  const SPACED_DIAMONDS = [];
+  for (let radius = 2; radius < 3; radius++) {
+    for (let row = radius; row < 6 - radius; row++) {
+      for (let col = radius; col < 6 - radius; col++) {
+        SPACED_DIAMONDS.push([
+          (row - radius) * 6 + col, row * 6 + col + radius,
+          (row + radius) * 6 + col, row * 6 + col - radius
+        ]);
+      }
+    }
+  }
   function ruleOptions() {
     return {
       allowDiagonal: true,
       allowSquare: settings.version === "medium",
       spacedSquareOnly: spacedMode(),
+      spacedDiamondAlso: advancedMode(),
       inactiveWinCells: blockedAnchors()
     };
   }
   function gameWin(board, options = ruleOptions()) {
     if (!options.spacedSquareOnly) return R.checkWin(board, options);
     const blocked = new Set(options.inactiveWinCells || []);
-    for (const pattern of SPACED_SQUARES) {
+    for (const [pattern, type] of [
+      ...SPACED_SQUARES.map(p=>[p,"square"]),
+      ...(options.spacedDiamondAlso ? SPACED_DIAMONDS.map(p=>[p,"diamond"]) : [])
+    ]) {
       if (pattern.some(i=>blocked.has(i))) continue;
       const first=board[pattern[0]]?.colour;
       if (first && pattern.every(i=>board[i]?.colour===first))
-        return {line:[...pattern],colour:first,type:"square"};
+        return {line:[...pattern],colour:first,type};
     }
     return null;
   }
@@ -399,16 +414,20 @@
     const lines=Array.from({length:36},()=>[]);
     const standard=Array.from({length:36},()=>[]);
     const spaced=Array.from({length:36},()=>[]);
+    const advanced=Array.from({length:36},()=>[]);
     for(const pattern of [...R.ORTHOGONAL_LINES,...R.DIAGONAL_LINES])
       for(const i of pattern){lines[i].push(pattern);standard[i].push(pattern);}
     for(const pattern of R.TIGHT_SQUARES)
       for(const i of pattern)standard[i].push(pattern);
     for(const pattern of SPACED_SQUARES)
-      for(const i of pattern)spaced[i].push(pattern);
-    return {lines,standard,spaced};
+      for(const i of pattern){spaced[i].push(pattern);advanced[i].push(pattern);}
+    for(const pattern of SPACED_DIAMONDS)
+      for(const i of pattern)advanced[i].push(pattern);
+    return {lines,standard,spaced,advanced};
   })();
   function patternsAt(index) {
-    return spacedMode() ? WINNING_PATTERNS_AT.spaced[index]
+    return advancedMode() ? WINNING_PATTERNS_AT.advanced[index]
+      : spacedMode() ? WINNING_PATTERNS_AT.spaced[index]
       : settings.version === "medium" ? WINNING_PATTERNS_AT.standard[index]
       : WINNING_PATTERNS_AT.lines[index];
   }
@@ -751,13 +770,12 @@
       state.boardSelectionNotice='Illegal: you must return both specials before completing a winning pattern.';
       render(); return;
     }
-    const isFreeChoice = isDecisionTurn();
     checkpoint();
     state.positionDecisionMessage = "";
 
     if (state.redeployPiece) {
       state.board[index] = state.redeployPiece;
-      countPlayedTurn(isFreeChoice);
+      countPlayedTurn();
       playTone("place");
       state.redeployPiece = null;
       if (finishWin()) return;
@@ -774,7 +792,7 @@
     const piece = consumeReserve(sourceIndex);
     if (!piece) return;
     state.board[index] = piece;
-    countPlayedTurn(isFreeChoice);
+    countPlayedTurn();
     playTone("place");
     state.selectedReserveIndex = null;
     state.assignedColour = null;
@@ -962,7 +980,8 @@
 
   function patternsFor(options) {
     const blocked = new Set(options.inactiveWinCells || []);
-    const patterns = options.spacedSquareOnly ? SPACED_SQUARES
+    const patterns = options.spacedSquareOnly
+      ? [...SPACED_SQUARES,...(options.spacedDiamondAlso ? SPACED_DIAMONDS : [])]
       : [...R.ORTHOGONAL_LINES,...R.DIAGONAL_LINES,
           ...(options.allowSquare ? R.TIGHT_SQUARES : [])];
     return patterns.filter(pattern => !pattern.some(i => blocked.has(i)));
@@ -1450,7 +1469,7 @@
         return `${playerName(state.winner)} wins: opponent could not make a legal required action.`;
       if (state.winType === "qualification") return `${playerName(state.winner)} wins: opponent did not complete both Move and Jump before all ordinary reserves ran out.`;
       if (state.winType === "time") return `${playerName(state.winner)} wins on time.`;
-      return `${playerName(state.winner)} wins${state.winType === "square" ? (spacedMode() ? " with a spaced square" : " with a square") : " with four in a row"}.`;
+      return `${playerName(state.winner)} wins${state.winType === "diamond" ? " with a spaced diamond" : state.winType === "square" ? (spacedMode() ? " with a spaced square" : " with a square") : " with four in a row"}.`;
     }
     if (state.pendingSwap) return `${playerName(state.pendingSwap.decider)}: accept the first placement or take the position?`;
     if (state.phase === "opening") {
@@ -1656,7 +1675,7 @@
       const held=state.heldRequirements[player];
       const nameEl=el("qualification-name-"+player);
       nameEl.textContent=`${playerName(player)} (${state.turnCounts[player]})`;
-      nameEl.title="Turns played (compulsory follow-up placements excluded)";
+      nameEl.title="Total turns played, including compulsory placements";
       for(const kind of ["move","jump"]){
         const colour=held[kind]?.colour || state.sharedQualificationColours?.[kind] ||
           (kind==="move"?"white":"black");
@@ -1695,11 +1714,16 @@
     statusEl.textContent = statusText() + (state.lastReleaseMessage ? ` ${state.lastReleaseMessage}.` : "");
     state.lastReleaseMessage = "";
 
-    const versionTitle = spacedMode() ? "Spaced Squares"
-      : settings.version === "medium" ? "Standard" : "Easy";
+    const versionTitle = advancedMode() ? "Advanced · Squares & Diamonds"
+      : spacedMode() ? "Standard · Spaced Squares" : "Legacy";
     el("quick-rules-title").textContent = `Lipfty · ${versionTitle}`;
-    el("quick-win-rule").innerHTML = spacedMode()
-      ? "<strong>Win:</strong> Return both earned specials, then make a spaced square (side 2–5). No lines, tight 2×2 or diamonds. Forming a winning square before qualification is illegal."
+    el("board-note").textContent = advancedMode()
+      ? "Advanced: spaced squares or spaced 45° diamonds can win after both specials return. No lines or tight shapes."
+      : "Standard: spaced squares only (side 2–5) after both specials return. No lines, diamonds or tight squares.";
+    el("quick-win-rule").innerHTML = advancedMode()
+      ? "<strong>Win:</strong> Return both earned specials, then make a spaced square (side 2–5) or a spaced 45° diamond (radius 2). No lines, tight shapes or other patterns. Qualifying patterns are illegal before both returns."
+      : spacedMode()
+      ? "<strong>Win:</strong> Return both earned specials, then make a spaced square (side 2–5). No lines, tight squares or diamonds. Qualifying patterns are illegal before both returns."
       : settings.version === "medium"
       ? "<strong>Win:</strong> Return both earned specials, then make four in a line or a tight 2×2 square. Forming four earlier is illegal."
       : "<strong>Win:</strong> Return both earned specials, then make four in a line. Forming four earlier is illegal.";
@@ -1891,19 +1915,19 @@
   function syncMode(){const one=fv("gameMode")==="computer";el("difficulty-field").hidden=!one;el("computer-delay-field").hidden=!one;el("player2-label").hidden=one;el("player1-label-text").textContent=one?"Player name":"Player 1 name";el("starter-player-label").textContent=one?"Player":"Player 1";el("starter-other-label").textContent=one?"Computer":"Player 2";}
   function syncDifficulty(){const n=Number(el("difficulty-input").value),names=["","Beginner","Standard","Expert"];el("difficulty-name").textContent=`${n} · ${names[n]}`;}
   function syncClockOptions(){const enabled=Number(fv("clockMinutes")||0)>0;el("clock-increment-field").disabled=!enabled;if(!enabled)sr("clockIncrement","0");}
-  function showStep(n){wizardStep=Math.max(0,Math.min(4,n));wizardSteps.forEach((x,i)=>x.hidden=i!==wizardStep);wizardIndicators.forEach((x,i)=>{x.classList.toggle("wizard-progress-step--active",i===wizardStep);x.classList.toggle("wizard-progress-step--complete",i<wizardStep);});wizardDefault.hidden=wizardStep!==0;wizardBack.hidden=wizardStep===0;wizardNext.hidden=wizardStep===4;wizardSave.hidden=false;if(wizardStep===4)summary();}
-  function summary(){const one=fv("gameMode")==="computer",mins=Number(fv("clockMinutes")||0),inc=Number(fv("clockIncrement")||0),clock=mins?`${mins} min each${inc?` + ${inc}s`:""}`:"Clock off";el("setup-summary").textContent=`Lipfty · ${one?"Player vs Computer":"Two players"} · ${COLOURS[fv("colour1")][0]} / ${COLOURS[fv("colour2")][0]} · Spaced Squares · ${clock}${one ? ` · Computer play delay ${fv("computerDelay")||"0"}s` : ""}`;}
-  function loadForm(){sr("gameMode",settings.mode);el("difficulty-input").value=settings.level==="beginner"?1:settings.level==="expert"?3:2;sr("allowUndo",settings.undo?"yes":"no");sr("colour1",settings.colour1);sr("colour2",settings.colour2);el("setting-player1").value=settings.player1||"Player";el("setting-player2").value=settings.player2||"Player 2";sr("starter",settings.starter);sr("clockMinutes",String(settings.clockMinutes||0));sr("clockIncrement",String(settings.clockIncrement||0));sr("computerDelay",String(settings.computerDelay));el("setting-sound").checked=settings.sound!==false;el("setting-animations").checked=settings.animations!==false;el("setting-language").value=settings.language||"en-GB";syncMode();syncDifficulty();syncClockOptions();showStep(0);}
+  function showStep(n){wizardStep=Math.max(0,Math.min(5,n));wizardSteps.forEach((x,i)=>x.hidden=i!==wizardStep);wizardIndicators.forEach((x,i)=>{x.classList.toggle("wizard-progress-step--active",i===wizardStep);x.classList.toggle("wizard-progress-step--complete",i<wizardStep);});wizardDefault.hidden=wizardStep!==0;wizardBack.hidden=wizardStep===0;wizardNext.hidden=wizardStep===5;wizardSave.hidden=false;if(wizardStep===5)summary();}
+  function summary(){const one=fv("gameMode")==="computer",mins=Number(fv("clockMinutes")||0),inc=Number(fv("clockIncrement")||0),clock=mins?`${mins} min each${inc?` + ${inc}s`:""}`:"Clock off";el("setup-summary").textContent=`Lipfty · ${one?"Player vs Computer":"Two players"} · ${COLOURS[fv("colour1")][0]} / ${COLOURS[fv("colour2")][0]} · ${(fv("gameVersion")==="advanced"?"Advanced (Squares + Diamonds)":"Standard (Spaced Squares)")} · ${clock}${one ? ` · Computer play delay ${fv("computerDelay")||"0"}s` : ""}`;}
+  function loadForm(){sr("gameMode",settings.mode);sr("gameVersion",settings.version);el("difficulty-input").value=settings.level==="beginner"?1:settings.level==="expert"?3:2;sr("allowUndo",settings.undo?"yes":"no");sr("colour1",settings.colour1);sr("colour2",settings.colour2);el("setting-player1").value=settings.player1||"Player";el("setting-player2").value=settings.player2||"Player 2";sr("starter",settings.starter);sr("clockMinutes",String(settings.clockMinutes||0));sr("clockIncrement",String(settings.clockIncrement||0));sr("computerDelay",String(settings.computerDelay));el("setting-sound").checked=settings.sound!==false;el("setting-animations").checked=settings.animations!==false;el("setting-language").value=settings.language||"en-GB";syncMode();syncDifficulty();syncClockOptions();showStep(0);}
   function setDefaultForm(){
     const d=defaultSettings();
-    sr("gameMode",d.mode); el("difficulty-input").value=d.level==="beginner"?1:d.level==="expert"?3:2;
+    sr("gameMode",d.mode);sr("gameVersion",d.version); el("difficulty-input").value=d.level==="beginner"?1:d.level==="expert"?3:2;
     sr("allowUndo",d.undo?"yes":"no"); sr("colour1",d.colour1); sr("colour2",d.colour2); 
     el("setting-player1").value=d.player1; el("setting-player2").value=d.player2; sr("starter",d.starter);
     sr("clockMinutes",String(d.clockMinutes)); sr("clockIncrement",String(d.clockIncrement)); sr("computerDelay",String(d.computerDelay));
     el("setting-sound").checked=d.sound; el("setting-animations").checked=d.animations; el("setting-language").value=d.language;
     syncMode(); syncDifficulty(); syncClockOptions();
   }
-  function commitSettings(){const c1=fv("colour1"),c2=fv("colour2");if(!c1||!c2||c1===c2){showStep(1);statusEl.textContent="Choose two different piece colours.";return false;}const n=Number(el("difficulty-input").value);settings={...settings,mode:fv("gameMode"),level:n===1?"beginner":n===3?"expert":"standard",version:"spaced",starter:fv("starter")||"random",player1:el("setting-player1").value.trim()||"Player",player2:el("setting-player2").value.trim()||"Player 2",colour1:c1,colour2:c2,clockMinutes:Number(fv("clockMinutes")||0),clockIncrement:Number(fv("clockIncrement")||0),computerDelay:Number(fv("computerDelay")||0),sound:el("setting-sound").checked,animations:el("setting-animations").checked,language:el("setting-language").value,undo:fv("allowUndo")==="yes",colourDefaultsVersion:1403};saveSettings();settingsDialog.close();startGame();return true;}
+  function commitSettings(){const c1=fv("colour1"),c2=fv("colour2");if(!c1||!c2||c1===c2){showStep(1);statusEl.textContent="Choose two different piece colours.";return false;}const n=Number(el("difficulty-input").value);settings={...settings,mode:fv("gameMode"),level:n===1?"beginner":n===3?"expert":"standard",version:fv("gameVersion")==="advanced"?"advanced":"spaced",starter:fv("starter")||"random",player1:el("setting-player1").value.trim()||"Player",player2:el("setting-player2").value.trim()||"Player 2",colour1:c1,colour2:c2,clockMinutes:Number(fv("clockMinutes")||0),clockIncrement:Number(fv("clockIncrement")||0),computerDelay:Number(fv("computerDelay")||0),sound:el("setting-sound").checked,animations:el("setting-animations").checked,language:el("setting-language").value,undo:fv("allowUndo")==="yes",colourDefaultsVersion:1403};saveSettings();settingsDialog.close();startGame();return true;}
   el("settings-button").addEventListener("click",()=>{loadForm();settingsDialog.showModal();});el("close-settings").addEventListener("click",()=>settingsDialog.close());wizardBack.addEventListener("click",()=>showStep(wizardStep-1));wizardNext.addEventListener("click",()=>{if(wizardStep===1&&fv("colour1")===fv("colour2")){statusEl.textContent="Choose two different piece colours.";return;}showStep(wizardStep+1);});wizardDefault.addEventListener("click",setDefaultForm);settingsForm.addEventListener("submit",e=>{e.preventDefault();commitSettings();});
   wizardIndicators.forEach((x,i)=>{x.setAttribute("role","button");x.tabIndex=0;x.addEventListener("click",()=>showStep(i));x.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();showStep(i);}});});
   settingsForm.querySelectorAll('[name="gameMode"]').forEach(x=>x.addEventListener("change",syncMode));el("difficulty-input").addEventListener("input",syncDifficulty);settingsForm.querySelectorAll('[name="clockMinutes"]').forEach(x=>x.addEventListener("change",syncClockOptions));
