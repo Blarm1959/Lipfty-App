@@ -51,7 +51,7 @@
 
         <section class="qualification-panel" aria-label="Move and Jump requirements" aria-live="polite">
           <h2>Move AND Jump requirements</h2>
-          <p class="qualification-help" id="qualification-help">Return both qualification specials before a winning pattern. In Spaced Squares, the first Move/Jump fixes both qualification colours.</p>
+          <p class="qualification-help" id="qualification-help">Return both qualification specials before a winning pattern. The first Move/Jump fixes both qualification colours.</p>
           <div class="qualification-rows">
             <div class="qualification-row" id="qualification-row-0">
               <span class="piece piece--special qualification-token" id="qualification-move-piece-0" aria-hidden="true"></span>
@@ -84,16 +84,16 @@
         <section class="board-section">
           <div class="board-frame">
             <div id="board" class="board" role="grid" aria-label="Lipfty eight by eight board with inner six by six playing area"></div>
-            <p class="board-note">Spaced Squares trial: make a spaced square to win after returning both specials. The first Move or Jump sets the required colours for both players. Easy and Standard remain available.</p>
+            <p class="board-note">Spaced Squares only: make a spaced square (side 2–5) after returning both specials. Lines, tight squares and diamonds do not win. The first Move or Jump sets both qualification colours.</p>
           </div>
 
         </section>
 
         <aside class="rules-panel rules-panel--quick">
-          <h2 id="quick-rules-title">Lipfty · Easy</h2>
-          <p id="quick-opening-rule"><strong>Start:</strong> the inner 6×6 is empty. Both players hold one special of each colour. In Spaced Squares, the first Move or Jump assigns the qualification colours for both players.</p>
-          <p><strong>Your turn:</strong> use the handed colour to <strong>Place</strong>, <strong>Move</strong> or <strong>Jump</strong>. Completing four is <strong>illegal</strong> until both your specials have returned to the outside corners.</p>
-          <p><strong>After a Move:</strong> in Spaced Squares the handed ordinary piece stays in reserve. The mover chooses a colour for the opponent, who must Place. They then choose the next colour for the mover. After a Jump the original two-held exchange still applies. Returned same-colour specials occupy opposite corners.</p>
+          <h2 id="quick-rules-title">Lipfty · Spaced Squares</h2>
+          <p id="quick-opening-rule"><strong>Start:</strong> the inner 6×6 is empty. Both players hold one special of each colour. The first Move or Jump assigns the qualification colours for both players.</p>
+          <p><strong>Your turn:</strong> use the handed colour to <strong>Place</strong>, <strong>Move</strong> or <strong>Jump</strong>. Completing a winning spaced square is <strong>illegal</strong> until both your specials have returned to the outside corners.</p>
+          <p><strong>After a Move:</strong> the handed ordinary piece stays in reserve. The mover chooses a colour for the opponent, who must Place. They then choose the next colour for the mover. After a Jump the original two-held exchange still applies. Returned same-colour specials occupy opposite corners.</p>
           <p id="quick-win-rule"><strong>Win:</strong> once qualified, complete a spaced square. No lines, diamonds or tight squares.</p>
           <p class="panel-help"><strong>?</strong> opens the complete Lipfty rules.</p>
         </aside>
@@ -114,7 +114,7 @@
       <section class="action-bar">
         <div class="action-bar-left"><button class="button button--secondary" id="new-game" type="button">New game</button></div>
         <div class="action-bar-centre"><button class="button button--secondary" id="undo" type="button">Undo</button></div>
-        <div class="build-info"><span id="app-version">Version 20.0.6</span><span id="build-reference"></span></div>
+        <div class="build-info"><span id="app-version">Version 20.0.7</span><span id="build-reference"></span></div>
       </section>
     </main>
   </div>
@@ -125,10 +125,9 @@
       <div class="wizard-progress">
         <span class="wizard-progress-step wizard-progress-step--active" data-step-indicator="0">1 <small>Game</small></span><span class="wizard-progress-line"></span>
         <span class="wizard-progress-step" data-step-indicator="1">2 <small>Colours</small></span><span class="wizard-progress-line"></span>
-        <span class="wizard-progress-step" data-step-indicator="2">3 <small>Version</small></span><span class="wizard-progress-line"></span>
-        <span class="wizard-progress-step" data-step-indicator="3">4 <small>Players</small></span><span class="wizard-progress-line"></span>
-        <span class="wizard-progress-step" data-step-indicator="4">5 <small>Timer</small></span><span class="wizard-progress-line"></span>
-        <span class="wizard-progress-step" data-step-indicator="5">6 <small>Options</small></span>
+        <span class="wizard-progress-step" data-step-indicator="2">3 <small>Players</small></span><span class="wizard-progress-line"></span>
+        <span class="wizard-progress-step" data-step-indicator="3">4 <small>Timer</small></span><span class="wizard-progress-line"></span>
+        <span class="wizard-progress-step" data-step-indicator="4">5 <small>Options</small></span>
       </div>
 
       <section class="wizard-step" data-wizard-step="0">
@@ -147,29 +146,18 @@
       </section>
 
       <section class="wizard-step" data-wizard-step="2" hidden>
-        <h3>Choose game version</h3>
-        
-        <fieldset class="setup-fieldset"><legend>Version</legend><div class="mode-choice-grid version-choice-grid">
-          
-          <label class="mode-choice"><input name="gameVersion" type="radio" value="standard"><span><strong>Easy</strong><small>Four in a line</small></span></label>
-          <label class="mode-choice"><input name="gameVersion" type="radio" value="medium"><span><strong>Standard</strong><small>Four in a line or tight 2×2 square</small></span></label>
-          <label class="mode-choice"><input checked name="gameVersion" type="radio" value="spaced"><span><strong>Spaced Squares (trial)</strong><small>Only spaced axis-aligned squares win · shared qualification colours · reserve-neutral Moves</small></span></label>
-        </div></fieldset>
-      </section>
-
-      <section class="wizard-step" data-wizard-step="3" hidden>
         <h3>Who is playing?</h3>
         <div class="setup-grid setup-grid--players"><label class="field-label"><span id="player1-label-text">Player name</span><input class="text-input" id="setting-player1" maxlength="24"></label><label class="field-label" id="player2-label"><span>Player 2 name</span><input class="text-input" id="setting-player2" maxlength="24"></label></div>
         <fieldset class="setup-fieldset"><legend>Who chooses the first reserve colour?</legend><div class="choice-grid"><label><input checked name="starter" type="radio" value="random"><span>Random</span></label><label><input name="starter" type="radio" value="alternate"><span>Alternate games</span></label><label><input name="starter" type="radio" value="player"><span id="starter-player-label">Player</span></label><label><input name="starter" type="radio" value="computer"><span id="starter-other-label">Computer</span></label></div></fieldset>
       </section>
 
-      <section class="wizard-step" data-wizard-step="4" hidden>
+      <section class="wizard-step" data-wizard-step="3" hidden>
         <h3>Timer options</h3>
         <fieldset class="setup-fieldset"><legend>Chess clock</legend><p class="setup-help">Optional total thinking time for each player. Off is normal Lipfty.</p><div class="choice-grid clock-choice-grid"><label><input checked name="clockMinutes" type="radio" value="0"><span>Off</span></label><label><input name="clockMinutes" type="radio" value="5"><span>5 minutes</span></label><label><input name="clockMinutes" type="radio" value="10"><span>10 minutes</span></label><label><input name="clockMinutes" type="radio" value="15"><span>15 minutes</span></label><label><input name="clockMinutes" type="radio" value="30"><span>30 minutes</span></label><label><input name="clockMinutes" type="radio" value="60"><span>60 minutes</span></label></div></fieldset>
         <fieldset class="setup-fieldset" id="clock-increment-field" disabled><legend>Clock increment</legend><div class="choice-grid"><label><input checked name="clockIncrement" type="radio" value="0"><span>+0 seconds</span></label><label><input name="clockIncrement" type="radio" value="5"><span>+5 seconds</span></label><label><input name="clockIncrement" type="radio" value="10"><span>+10 seconds</span></label></div></fieldset>
       </section>
 
-      <section class="wizard-step" data-wizard-step="5" hidden>
+      <section class="wizard-step" data-wizard-step="4" hidden>
         <h3>Game options</h3>
         <fieldset class="setup-fieldset" id="computer-delay-field"><legend>Computer play delay</legend>
           <p class="setup-help">Pause before every computer Place, Move, Jump and compulsory placement. The 2-second default makes each action easier to follow.</p>
@@ -201,27 +189,27 @@
 
   <dialog id="statistics-dialog"><div class="dialog-heading"><div><p class="dialog-eyebrow">Lipfty</p><h2>Statistics</h2></div><button class="dialog-close" id="close-statistics" type="button">×</button></div><div id="statistics-content" class="statistics-content"></div><div class="dialog-actions"><button class="button button--secondary" id="reset-statistics" type="button">Reset statistics</button></div></dialog>
 
-  <dialog id="help-dialog"><div class="dialog-heading"><div><p class="dialog-eyebrow">How to play</p><h2>Lipfty</h2></div><button class="dialog-close" id="close-help" type="button" aria-label="Close">×</button></div><div class="rules-copy"><p><a href="Lipfty-Rules.md" target="_blank" rel="noopener">v20.0.6 rules (including Spaced Squares)</a> · <a href="Lipfty-Rules.pdf" target="_blank" rel="noopener">Legacy v20.0.4 printable rules (Easy / Standard)</a></p>
-    <p><strong>Spaced Squares trial (v20.0.6).</strong> Only the 30 axis-aligned spaced squares (side 2–5) can win; no tight square, line or diamond wins. The first Move or Jump locks which ordinary colour qualifies for Move and the opposite for Jump, for BOTH players. Wrong-colour Moves/Jumps are legal but earn no special. Both specials must physically return before a square can win. A normal Move is reserve-neutral: the held ordinary reserve stays in reserve; the mover chooses a colour for the opponent, who MUST Place. The opponent then chooses a colour for the mover. All other Jump and two-held consequences remain unchanged.</p>
-    <p><strong>Objective.</strong> Return BOTH specials to the outer corners before making a legal winning shape. Easy uses lines, Standard adds tight 2×2 squares. Spaced Squares (trial) uses ONLY axis-aligned spaced squares with sides 2–5; completed squares before qualification are illegal.</p>
-    <p><strong>Setup.</strong> The 6×6 starts empty, surrounded by 24 ordinary reserves. Every player holds two coloured specials (one of each colour), leaving all four outside corners empty. In Spaced Squares their actions remain unassigned until the first Move or Jump. In Easy/Standard the Blue special is Move and Red is Jump.</p>
+  <dialog id="help-dialog"><div class="dialog-heading"><div><p class="dialog-eyebrow">How to play</p><h2>Lipfty</h2></div><button class="dialog-close" id="close-help" type="button" aria-label="Close">×</button></div><div class="rules-copy"><p><a href="Lipfty-Rules.md" target="_blank" rel="noopener">Spaced Squares rules (v20.0.7)</a></p>
+    <p><strong>Spaced Squares (v20.0.7 — sole game rule).</strong> Only the 30 axis-aligned spaced squares (side 2–5) can win; no tight square, line or diamond wins. The first Move or Jump locks which ordinary colour qualifies for Move and the opposite for Jump, for BOTH players. Wrong-colour Moves/Jumps are legal but earn no special. Both specials must physically return before a square can win. A normal Move is reserve-neutral: the held ordinary reserve stays in reserve; the mover chooses a colour for the opponent, who MUST Place. The opponent then chooses a colour for the mover. All other Jump and two-held consequences remain unchanged.</p>
+    <p><strong>Objective.</strong> Return BOTH specials to the outer corners before making a legal winning shape. Only axis-aligned spaced squares with sides 2–5 can win. Four in a line, tight 2×2 squares and diamonds never win. Completing a spaced square before qualification is illegal.</p>
+    <p><strong>Setup.</strong> The 6×6 starts empty, surrounded by 24 ordinary reserves. Every player holds two coloured specials (one of each colour), leaving all four outside corners empty. Their actions remain unassigned until the first Move or Jump locks the shared qualification colours.</p>
     <p><strong>First placement.</strong> The opponent places the first ordinary piece of the chosen colour. The chooser then selects Accept or Take position. The first piece stays where placed; both players retain their Red and Blue specials. When the computer makes this decision, a popup explains the result; press OK to continue. Subsequent ordinary colours remain opponent-selected.</p>
-    <p><strong>Normal play.</strong> The opponent selects an ordinary reserve colour. You may Place, Move an eligible unpinned piece of that colour one adjacent cell or Jump it over an adjacent opposite-colour unpinned piece into an empty landing cell. The first Spaced Squares Move/Jump fixes the qualifying action-colour pair for the whole game; a wrong-colour Move/Jump remains legal but does not earn a special. In Easy/Standard your first Move earns Blue and first Jump earns Red. Winning patterns before both returns are illegal.</p>
+    <p><strong>Normal play.</strong> The opponent selects an ordinary reserve colour. You may Place, Move an eligible unpinned piece of that colour one adjacent cell or Jump it over an adjacent opposite-colour unpinned piece into an empty landing cell. The first Move/Jump fixes the qualifying action-colour pair for the whole game. A wrong-colour Move/Jump remains legal but does not earn a special. Winning patterns before both returns are illegal.</p>
     <p><strong>Corner returns (v20.0.4).</strong> No player chooses a return corner. The first returned special automatically occupies an empty corner, setting the diagonal for its colour. Its matching special must return diagonally opposite. A special of the other colour uses one of the remaining corners, leaving its diagonally opposite corner for its partner. This works in every return order.</p>
-    <p><strong>Move consequence.</strong> In Spaced Squares, a normal Move does NOT consume the handed ordinary reserve. The mover chooses a reserve colour for their opponent, who must Place it. That player then chooses the next colour for the mover; the moved piece stays protected for the next turn. Moves made within a Jump two-held exchange retain the original compulsory placements. Easy/Standard still use the original two-held Move consequence.</p>
-    <p><strong>Jump consequence (EVERY Jump).</strong> The jumper keeps the handed ordinary piece and gives the jumped opposite-colour piece to the opponent. Both hold one piece. The opponent may Place or Move the held colour, not Jump. The jumper then has a compulsory placement. In Spaced Squares a Jump earns a special only when it uses the shared qualifying Jump colour; Easy/Standard earn Red on the first Jump.</p>
+    <p><strong>Move consequence.</strong> A normal Move does NOT consume the handed ordinary reserve. The mover chooses a reserve colour for their opponent, who must Place it. That player then chooses the next colour for the mover; the moved piece stays protected for the next turn. Moves made within a Jump two-held exchange retain the original compulsory placements. There is no compulsory second ordinary placement after a normal Move.</p>
+    <p><strong>Jump consequence (EVERY Jump).</strong> The jumper keeps the handed ordinary piece and gives the jumped opposite-colour piece to the opponent. Both hold one piece. The opponent may Place or Move the held colour, not Jump. The jumper then has a compulsory placement. A Jump earns a special only when it uses the shared qualifying Jump colour.</p>
     <p><strong>Held-piece display.</strong> The Move AND Jump requirements panel also shows ordinary pieces held by each player. A coloured circle means that player is holding an unplaced piece; None means their ordinary hand is empty. These ordinary pieces are separate from the special Move and Jump qualification tokens.</p>
     <p><strong>When both hold one piece.</strong> If the first holder Places, the other must Place, and the first holder then chooses the next ordinary piece for the other. If the first holder instead Moves, the other must Place, the first holder then must Place, and the second holder chooses the next piece for the first. No further Move or Jump is legal during the compulsory placements. Nobody may ever receive a second unplaced piece. Both earned specials return automatically when the exchange finishes.</p>
     <p><strong>Deadline and Final Four.</strong> Keep Move and Jump available while ordinary reserves remain, subject to the usual legal restrictions. After the final ordinary reserve is placed, only a player who has completed both actions can win by opponent qualification failure. If neither player qualified, there is no winner. If both qualified, play the four returned outside corner specials as pinned Final Four pieces.</p>
-    <p><strong>Illegal patterns and compulsory placements.</strong> Before both specials return, completing a winning pattern for your selected mode is illegal, even during a compulsory placement. In Spaced Squares that means spaced squares ONLY; lines, tight squares and diamonds do not count. A Jump is judged after removing the jumped piece. If no legal action remains the compulsory player forfeits; an ordinary player may choose any legal alternative. The just-moved/jumped piece remains temporarily protected.</p>
+    <p><strong>Illegal patterns and compulsory placements.</strong> Before both specials return, completing a winning pattern is illegal, even during a compulsory placement. That means spaced squares ONLY; lines, tight squares and diamonds do not count. A Jump is judged after removing the jumped piece. If no legal action remains the compulsory player forfeits; an ordinary player may choose any legal alternative. The just-moved/jumped piece remains temporarily protected.</p>
     <p><strong>Continuing.</strong> New game starts a fresh game with the reserves and corners reset. Applying Settings also starts a new game. Clocks reset; individual-game statistics are retained.</p>
     <p><strong>Computer play speed.</strong> In Settings choose Immediate, 1, 2 or 3 seconds (2 seconds by default). Each computer board action, including each compulsory placement, is delayed separately. Human actions are not delayed. The clock and Undo otherwise work as before.</p>
     <p><strong>Clock and Undo.</strong> Time expiry ends the game; under the v19 qualification rule an opponent who has not completed both actions does not receive a victory. Undo restores position, clock and statistics and returns to a human decision against the computer.</p>
   </div></dialog>
 
-  <script src="js/rules.js?v=20.0.6"></script>
-  <script src="js/app.js?v=20.0.6"></script>
-  <script src="js/lipfty20-align.js?v=20.0.6"></script>
+  <script src="js/rules.js?v=20.0.7"></script>
+  <script src="js/app.js?v=20.0.7"></script>
+  <script src="js/lipfty20-align.js?v=20.0.7"></script>
 </body>
 </html>
 
