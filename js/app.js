@@ -4,7 +4,7 @@
   // This is the version of the JavaScript actually running in this tab.
   // Build-info can update while an old tab stays open, so never use that
   // separate file as evidence that the currently executing code is new.
-  const APP_CODE_VERSION = "20.0.7";
+  const APP_CODE_VERSION = "20.0.8";
   function isNewerPublishedVersion(published) {
     if (typeof published !== "string" || !/^\d+\.\d+\.\d+$/.test(published)) return false;
     const currentParts = APP_CODE_VERSION.split(".").map(Number);
@@ -198,6 +198,9 @@
       heldCorners: [null,null], // obsolete v18 compatibility slot
       heldRequirements,
       completedRequirements: [{move:false,jump:false},{move:false,jump:false}],
+      // Decision turns per player: count a free-choice Place/Move/Jump, never
+      // automatic or compulsory placements made as consequences of an action.
+      turnCounts: [0, 0],
       sharedQualificationColours: null,
       pendingReturnKind:null,
       pendingReturnExtra:null,
@@ -237,6 +240,7 @@
         move:x.move?{...x.move}:null,jump:x.jump?{...x.jump}:null
       })),
       completedRequirements: s.completedRequirements.map(x=>({...x})),
+      turnCounts: [...s.turnCounts],
       sharedQualificationColours: s.sharedQualificationColours ? {...s.sharedQualificationColours} : null,
       qualificationCornerColours: [...s.qualificationCornerColours],
       qualified: [...s.qualified],
@@ -250,6 +254,15 @@
       pendingSwap: s.pendingSwap ? {...s.pendingSwap} : null,
       winningCells: [...s.winningCells]
     };
+  }
+  // The first held-piece responder only gets a decision turn when Place
+  // AND Move are both available. If they MUST Place, it is compulsory.
+  function isDecisionTurn() {
+    return !state.consequence || (state.consequence.type === "two-held-choice" &&
+      currentBoardActions().includes("Move"));
+  }
+  function countPlayedTurn(shouldCount = true) {
+    if (shouldCount) state.turnCounts[state.currentPlayer] += 1;
   }
   function checkpoint() {
     if (!settings.undo || state.winner !== null) return;
@@ -738,11 +751,13 @@
       state.boardSelectionNotice='Illegal: you must return both specials before completing a winning pattern.';
       render(); return;
     }
+    const isFreeChoice = isDecisionTurn();
     checkpoint();
     state.positionDecisionMessage = "";
 
     if (state.redeployPiece) {
       state.board[index] = state.redeployPiece;
+      countPlayedTurn(isFreeChoice);
       playTone("place");
       state.redeployPiece = null;
       if (finishWin()) return;
@@ -759,6 +774,7 @@
     const piece = consumeReserve(sourceIndex);
     if (!piece) return;
     state.board[index] = piece;
+    countPlayedTurn(isFreeChoice);
     playTone("place");
     state.selectedReserveIndex = null;
     state.assignedColour = null;
@@ -859,6 +875,7 @@
     const piece = state.board[from];
     state.board[from] = null;
     state.board[to] = piece;
+    countPlayedTurn();
     playTone(isJump ? "jump" : "move");
     clearSelection();
     const mover=state.currentPlayer, responder=other(mover);
@@ -1637,7 +1654,9 @@
     for(let player=0;player<2;player++){
       const flags=state.completedRequirements[player];
       const held=state.heldRequirements[player];
-      el("qualification-name-"+player).textContent=playerName(player);
+      const nameEl=el("qualification-name-"+player);
+      nameEl.textContent=`${playerName(player)} (${state.turnCounts[player]})`;
+      nameEl.title="Turns played (compulsory follow-up placements excluded)";
       for(const kind of ["move","jump"]){
         const colour=held[kind]?.colour || state.sharedQualificationColours?.[kind] ||
           (kind==="move"?"white":"black");

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "project": "Lipfty",
-  "version": "20.0.7",
-  "githubSource": "v20.0.7",
+  "version": "20.0.8",
+  "githubSource": "v20.0.8",
   "zipPrefix": "Lipfty-",
   "port": 0,
   "packageChanges": false,

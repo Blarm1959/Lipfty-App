@@ -56,12 +56,12 @@
             <div class="qualification-row" id="qualification-row-0">
               <span class="piece piece--special qualification-token" id="qualification-move-piece-0" aria-hidden="true"></span>
               <span class="piece piece--special qualification-token" id="qualification-jump-piece-0" aria-hidden="true"></span>
-              <span class="qualification-copy"><strong id="qualification-name-0">Player</strong><small id="qualification-status-0">Red and Blue specials unassigned</small></span>
+              <span class="qualification-copy"><strong id="qualification-name-0">Player (0)</strong><small id="qualification-status-0">Red and Blue specials unassigned</small></span>
             </div>
             <div class="qualification-row" id="qualification-row-1">
               <span class="piece piece--special qualification-token" id="qualification-move-piece-1" aria-hidden="true"></span>
               <span class="piece piece--special qualification-token" id="qualification-jump-piece-1" aria-hidden="true"></span>
-              <span class="qualification-copy"><strong id="qualification-name-1">Computer</strong><small id="qualification-status-1">Red and Blue specials unassigned</small></span>
+              <span class="qualification-copy"><strong id="qualification-name-1">Computer (0)</strong><small id="qualification-status-1">Red and Blue specials unassigned</small></span>
             </div>
           </div>
           <div class="held-pieces" aria-label="Ordinary pieces currently held">
@@ -114,7 +114,7 @@
       <section class="action-bar">
         <div class="action-bar-left"><button class="button button--secondary" id="new-game" type="button">New game</button></div>
         <div class="action-bar-centre"><button class="button button--secondary" id="undo" type="button">Undo</button></div>
-        <div class="build-info"><span id="app-version">Version 20.0.7</span><span id="build-reference"></span></div>
+        <div class="build-info"><span id="app-version">Version 20.0.8</span><span id="build-reference"></span></div>
       </section>
     </main>
   </div>
@@ -189,8 +189,8 @@
 
   <dialog id="statistics-dialog"><div class="dialog-heading"><div><p class="dialog-eyebrow">Lipfty</p><h2>Statistics</h2></div><button class="dialog-close" id="close-statistics" type="button">×</button></div><div id="statistics-content" class="statistics-content"></div><div class="dialog-actions"><button class="button button--secondary" id="reset-statistics" type="button">Reset statistics</button></div></dialog>
 
-  <dialog id="help-dialog"><div class="dialog-heading"><div><p class="dialog-eyebrow">How to play</p><h2>Lipfty</h2></div><button class="dialog-close" id="close-help" type="button" aria-label="Close">×</button></div><div class="rules-copy"><p><a href="Lipfty-Rules.md" target="_blank" rel="noopener">Spaced Squares rules (v20.0.7)</a></p>
-    <p><strong>Spaced Squares (v20.0.7 — sole game rule).</strong> Only the 30 axis-aligned spaced squares (side 2–5) can win; no tight square, line or diamond wins. The first Move or Jump locks which ordinary colour qualifies for Move and the opposite for Jump, for BOTH players. Wrong-colour Moves/Jumps are legal but earn no special. Both specials must physically return before a square can win. A normal Move is reserve-neutral: the held ordinary reserve stays in reserve; the mover chooses a colour for the opponent, who MUST Place. The opponent then chooses a colour for the mover. All other Jump and two-held consequences remain unchanged.</p>
+  <dialog id="help-dialog"><div class="dialog-heading"><div><p class="dialog-eyebrow">How to play</p><h2>Lipfty</h2></div><button class="dialog-close" id="close-help" type="button" aria-label="Close">×</button></div><div class="rules-copy"><p><a href="Lipfty-Rules.md" target="_blank" rel="noopener">Spaced Squares rules</a></p>
+    <p><strong>Spaced Squares (sole game rule).</strong> Only the 30 axis-aligned spaced squares (side 2–5) can win; no tight square, line or diamond wins. The first Move or Jump locks which ordinary colour qualifies for Move and the opposite for Jump, for BOTH players. Wrong-colour Moves/Jumps are legal but earn no special. Both specials must physically return before a square can win. A normal Move is reserve-neutral: the held ordinary reserve stays in reserve; the mover chooses a colour for the opponent, who MUST Place. The opponent then chooses a colour for the mover. All other Jump and two-held consequences remain unchanged.</p>
     <p><strong>Objective.</strong> Return BOTH specials to the outer corners before making a legal winning shape. Only axis-aligned spaced squares with sides 2–5 can win. Four in a line, tight 2×2 squares and diamonds never win. Completing a spaced square before qualification is illegal.</p>
     <p><strong>Setup.</strong> The 6×6 starts empty, surrounded by 24 ordinary reserves. Every player holds two coloured specials (one of each colour), leaving all four outside corners empty. Their actions remain unassigned until the first Move or Jump locks the shared qualification colours.</p>
     <p><strong>First placement.</strong> The opponent places the first ordinary piece of the chosen colour. The chooser then selects Accept or Take position. The first piece stays where placed; both players retain their Red and Blue specials. When the computer makes this decision, a popup explains the result; press OK to continue. Subsequent ordinary colours remain opponent-selected.</p>
@@ -198,6 +198,7 @@
     <p><strong>Corner returns (v20.0.4).</strong> No player chooses a return corner. The first returned special automatically occupies an empty corner, setting the diagonal for its colour. Its matching special must return diagonally opposite. A special of the other colour uses one of the remaining corners, leaving its diagonally opposite corner for its partner. This works in every return order.</p>
     <p><strong>Move consequence.</strong> A normal Move does NOT consume the handed ordinary reserve. The mover chooses a reserve colour for their opponent, who must Place it. That player then chooses the next colour for the mover; the moved piece stays protected for the next turn. Moves made within a Jump two-held exchange retain the original compulsory placements. There is no compulsory second ordinary placement after a normal Move.</p>
     <p><strong>Jump consequence (EVERY Jump).</strong> The jumper keeps the handed ordinary piece and gives the jumped opposite-colour piece to the opponent. Both hold one piece. The opponent may Place or Move the held colour, not Jump. The jumper then has a compulsory placement. A Jump earns a special only when it uses the shared qualifying Jump colour.</p>
+    <p><strong>Turn counts.</strong> The number in brackets beside each player in the Move AND Jump panel counts their Place, Move and Jump decisions, including the opening placement. It excludes forced follow-up placements after a Move or Jump; choosing a colour and Accept/Take also do not count. Undo restores the earlier count.</p>
     <p><strong>Held-piece display.</strong> The Move AND Jump requirements panel also shows ordinary pieces held by each player. A coloured circle means that player is holding an unplaced piece; None means their ordinary hand is empty. These ordinary pieces are separate from the special Move and Jump qualification tokens.</p>
     <p><strong>When both hold one piece.</strong> If the first holder Places, the other must Place, and the first holder then chooses the next ordinary piece for the other. If the first holder instead Moves, the other must Place, the first holder then must Place, and the second holder chooses the next piece for the first. No further Move or Jump is legal during the compulsory placements. Nobody may ever receive a second unplaced piece. Both earned specials return automatically when the exchange finishes.</p>
     <p><strong>Deadline and Final Four.</strong> Keep Move and Jump available while ordinary reserves remain, subject to the usual legal restrictions. After the final ordinary reserve is placed, only a player who has completed both actions can win by opponent qualification failure. If neither player qualified, there is no winner. If both qualified, play the four returned outside corner specials as pinned Final Four pieces.</p>
@@ -207,9 +208,9 @@
     <p><strong>Clock and Undo.</strong> Time expiry ends the game; under the v19 qualification rule an opponent who has not completed both actions does not receive a victory. Undo restores position, clock and statistics and returns to a human decision against the computer.</p>
   </div></dialog>
 
-  <script src="js/rules.js?v=20.0.7"></script>
-  <script src="js/app.js?v=20.0.7"></script>
-  <script src="js/lipfty20-align.js?v=20.0.7"></script>
+  <script src="js/rules.js?v=20.0.8"></script>
+  <script src="js/app.js?v=20.0.8"></script>
+  <script src="js/lipfty20-align.js?v=20.0.8"></script>
 </body>
 </html>
 
