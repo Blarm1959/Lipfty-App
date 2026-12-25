@@ -224,25 +224,47 @@ html.animations-off .piece--available-reserve,html.animations-off .piece--active
 .qualification-token--corner-returned::after{content:"✓";position:absolute;right:-7px;bottom:-7px;display:grid;place-items:center;width:19px;height:19px;border-radius:50%;background:#217c48;color:#fff;font-size:13px;font-weight:900;filter:none}
 @media(max-width:560px){.computer-delay-grid{grid-template-columns:1fr 1fr}}
 
-/* Read-only game replay: independent of the live board and its controls. */
+/* Read-only replay uses the existing game board and playing layout. */
 .game-review-button{width:auto!important;padding:0 12px;font-size:.9rem!important}
-#game-review-dialog{width:min(900px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:18px;color:var(--ink);background:white}
-#game-review-dialog h3{font-size:1rem;margin:10px 0 5px}
-#game-review-dialog p{margin:6px 0;white-space:pre-line}
-.replay-toolbar,.replay-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#game-review-panel[hidden],#live-rules[hidden],#replay-controls[hidden],#close-game-review[hidden],#new-game[hidden],#undo[hidden]{display:none!important}
+.replay-mode #game-review-panel{display:flex;flex-direction:column;min-width:0;gap:5px;overflow:auto}
+.replay-panel h3{font-size:.9rem;margin:4px 0 0}
+.replay-panel p{margin:2px 0;white-space:pre-line;overflow-wrap:anywhere}
+.replay-toolbar,.replay-controls{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.replay-toolbar .button{font-size:.76rem;padding:6px 8px;min-height:32px;white-space:nowrap}
 .replay-file{position:relative;overflow:hidden;cursor:pointer}
 .replay-file input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
 .replay-file:focus-within{outline:2px solid var(--navy2)}
-.replay-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
-#replay-board{display:grid;grid-template-columns:repeat(8,1fr);gap:3px;background:#171717;border:4px solid #171717;border-radius:8px;width:min(100%,420px);aspect-ratio:1;margin:6px auto}
-.replay-cell{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#fff;border-radius:3px;min-width:0;min-height:0;gap:1px}
-.replay-reserve{background:#f3deda}.replay-token{display:block;width:60%;aspect-ratio:1;border-radius:50%;border:2px solid #0004;box-shadow:inset 0 0 0 1px #fff5}
-.replay-key{border-radius:18%;width:47%}.replay-cell small{font-size:clamp(6px,1.3vw,11px);font-weight:700}
-.replay-win{box-shadow:inset 0 0 0 3px #9462bf}.replay-landing{outline:2px solid #2b833e;outline-offset:-3px}
-.replay-controls{flex-wrap:nowrap}.replay-controls input{flex:1;min-width:30px}
-#replay-log{max-height:380px;overflow:auto;border:1px solid var(--line);border-radius:8px}
-.replay-log-row{display:block;width:100%;text-align:left;padding:7px 9px;border:0;border-bottom:1px solid #e0e6ed;background:#fff;color:var(--ink);cursor:pointer;font-size:.85rem}
+.replay-controls{flex-wrap:nowrap;min-width:0}
+.replay-controls .button{padding:5px 10px;min-width:32px;min-height:32px}
+.replay-controls input{flex:1;min-width:45px;max-width:180px}
+#replay-position{white-space:nowrap;font-size:.8rem;font-weight:700;color:var(--navy)}
+.replay-list-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+#replay-log{flex:1 1 auto;min-height:90px;max-height:380px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.replay-log-row{display:block;width:100%;text-align:left;padding:7px 9px;border:0;border-bottom:1px solid #e0e6ed;background:#fff;color:var(--ink);cursor:pointer;font-size:.82rem}
 .replay-log-active{background:#e1eefc;font-weight:700}
-.replay-note{font-size:.82rem;color:var(--muted)}
-.replay-comparison{margin-top:12px;padding-top:8px;border-top:1px solid var(--line)}
-@media(max-width:620px){.replay-layout{grid-template-columns:1fr;gap:6px}#game-review-dialog{padding:12px}#replay-log{max-height:210px}.replay-toolbar .button{padding:7px 9px;font-size:.82rem}}
+.replay-note{font-size:.76rem;color:var(--muted)}
+.replay-comparison{margin-top:4px;padding-top:6px;border-top:1px solid var(--line)}
+.replay-comparison summary{cursor:pointer;font-weight:700;font-size:.85rem}
+.replay-mode #board .cell{cursor:default}
+.replay-mode #board .replay-landing{box-shadow:inset 0 0 0 3px #278341}
+.replay-mode #board .replay-source{outline:3px dashed #246ca7;outline-offset:-4px}
+.replay-mode #board .replay-jumped{outline:3px dashed #c77913;outline-offset:-4px}
+.replay-mode #board .replay-win{box-shadow:inset 0 0 0 3px #9462bf}
+.replay-mode #board .replay-win.replay-landing{box-shadow:inset 0 0 0 3px #9462bf,inset 0 0 0 6px #278341}
+@media(min-width:901px){
+  .replay-mode .game-stage{grid-template-columns:minmax(175px,.8fr) minmax(300px,1.6fr) minmax(230px,1fr)}
+  .replay-mode .game-stage > #game-review-panel{grid-column:3;grid-row:1/span 3;align-self:stretch;height:100%;min-height:0}
+  .replay-mode .game-stage > .reserve-panel{grid-column:1;grid-row:1}
+  .replay-mode .game-stage > .qualification-panel{grid-column:1;grid-row:2}
+  .replay-mode #replay-log{max-height:none}
+  .replay-mode .action-bar{grid-template-columns:auto minmax(0,1fr) auto}
+}
+@media(max-width:900px){
+  .replay-mode #game-review-panel{order:5;grid-column:1/-1!important;width:100%;max-height:none}
+  .replay-mode #replay-log{max-height:250px}
+  .replay-mode .action-bar{grid-template-columns:auto minmax(0,1fr);gap:4px;position:sticky;bottom:0;z-index:2}
+  .replay-mode .action-bar .build-info{display:none}
+  .replay-mode .replay-controls .button{padding:4px 6px;min-width:23px}
+}
+@media(max-width:420px){.replay-mode #replay-slider{display:none}.replay-mode .game-review-button{padding:0 6px;font-size:.74rem!important}}

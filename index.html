@@ -31,7 +31,7 @@
     <main class="game-layout">
       <section class="turn-status-row" aria-live="polite">
         <div class="player-status-card player-status-card--active">
-          <span class="turn-label">Current turn</span><strong id="current-player">Player</strong>
+          <span class="turn-label" id="turn-label">Current turn</span><strong id="current-player">Player</strong>
         </div>
         <div class="chess-clock-panel" id="chess-clocks" hidden aria-label="Chess clocks">
           <div class="chess-clock-card" data-clock-player="0"><span class="chess-clock-name" id="clock-player-0-name">Player</span><strong id="clock-player-0">15:00</strong></div>
@@ -90,13 +90,31 @@
 
         </section>
 
-        <aside class="rules-panel rules-panel--quick">
+        <aside class="rules-panel rules-panel--quick" id="live-rules">
           <h2 id="quick-rules-title">Lipfty · Standard · Spaced Squares</h2>
           <p id="quick-opening-rule"><strong>Start:</strong> the inner 6×6 is empty. Both players hold one Key of each colour. The first Move or Jump assigns the Key colours for both players.</p>
           <p><strong>Your turn:</strong> use the handed colour to <strong>Place</strong>, <strong>Move</strong> or <strong>Jump</strong>. Completing a winning pattern is <strong>illegal</strong> until both your Keys have returned to the outside corners.</p>
           <p><strong>After a Move:</strong> the handed ordinary piece stays in reserve. The mover chooses a colour for the opponent, who must Place. They then choose the next colour for the mover. After a Jump the original two-held exchange still applies. Move Keys return to each player’s right-hand corner; Jump Keys to their left.</p>
           <p id="quick-win-rule"><strong>Win:</strong> once qualified, complete a spaced square. Advanced also allows spaced diamonds.</p>
           <p class="panel-help"><strong>?</strong> opens the complete Lipfty rules.</p>
+        </aside>
+
+        <aside class="rules-panel rules-panel--quick replay-panel" id="game-review-panel" hidden aria-labelledby="game-review-title">
+          <h2 id="game-review-title">Game replay</h2>
+          <div class="replay-toolbar">
+            <button type="button" class="button button--secondary" id="replay-current">Current game</button>
+            <button type="button" class="button button--secondary" id="replay-download">Export JSON</button>
+            <label class="button button--secondary replay-file">Import JSON<input id="replay-import" type="file" accept=".json,application/json"></label>
+          </div>
+          <p id="replay-message" role="status"></p>
+          <p id="replay-summary"></p>
+          <p id="replay-counts"></p>
+          <div class="replay-list-heading"><h3>Playing turns</h3><span class="replay-note">↑ / ↓ to navigate</span></div>
+          <div id="replay-log" aria-label="Recorded playing turns"></div>
+          <h3>Completion cells</h3>
+          <p id="replay-threats"></p>
+          <p class="replay-note">Geometric opportunities only; both Keys and a legal handed colour are required.</p>
+          <details class="replay-comparison"><summary>Game length comparison</summary><p id="game-lengths"></p><p class="replay-note">Completed games on this device, including imported games, across all modes and difficulty levels.</p><button type="button" class="button button--secondary" id="reset-game-lengths">Clear comparison</button></details>
         </aside>
 
           <div id="swap-box" class="decision-box opening-position-panel" hidden>
@@ -113,9 +131,16 @@
       </section>
 
       <section class="action-bar">
-        <div class="action-bar-left"><button class="button button--secondary" id="new-game" type="button">New game</button></div>
-        <div class="action-bar-centre"><button class="button button--secondary" id="undo" type="button">Undo</button></div>
-        <div class="build-info"><span id="app-version">Version 21.0.4</span><span id="build-reference"></span></div>
+        <div class="action-bar-left"><button class="button button--secondary" id="new-game" type="button">New game</button><button class="button button--secondary" id="close-game-review" type="button" hidden>Exit Replay</button></div>
+        <div class="action-bar-centre"><button class="button button--secondary" id="undo" type="button">Undo</button><div id="replay-controls" class="replay-controls" hidden>
+          <button id="replay-first" type="button" class="button button--secondary" aria-label="First turn" title="First turn">⏮</button>
+          <button id="replay-prev" type="button" class="button button--secondary" aria-label="Previous turn" title="Previous turn">◀</button>
+          <input id="replay-slider" type="range" min="0" max="0" value="0" aria-label="Playing turn">
+          <span id="replay-position" aria-live="polite"></span>
+          <button id="replay-next" type="button" class="button button--secondary" aria-label="Next turn" title="Next turn">▶</button>
+          <button id="replay-last" type="button" class="button button--secondary" aria-label="Last turn" title="Last turn">⏭</button>
+        </div></div>
+        <div class="build-info"><span id="app-version">Version 21.0.5</span><span id="build-reference"></span></div>
       </section>
     </main>
   </div>
@@ -219,36 +244,9 @@
     <p><strong>Clock and Undo.</strong> Time expiry ends the game; under the v19 qualification rule an opponent who has not completed both actions does not receive a victory. Undo restores position, clock and statistics and returns to a human decision against the computer.</p>
   </div></dialog>
 
-  <dialog id="game-review-dialog" aria-labelledby="game-review-title">
-    <div class="dialog-heading"><h2 id="game-review-title">Game review</h2><button id="close-game-review" class="dialog-close" type="button" aria-label="Return to live game">×</button></div>
-    <div class="replay-toolbar">
-      <button type="button" class="button button--secondary" id="replay-current">Current game</button>
-      <button type="button" class="button button--secondary" id="replay-download">Export JSON</button>
-      <label class="button button--secondary replay-file">Import JSON<input id="replay-import" type="file" accept=".json,application/json"></label>
-    </div>
-    <p class="replay-note">Review is read-only; close it to continue the paused live game. Export before starting a new game to retain its full recording.</p>
-    <p id="replay-message" role="status"></p>
-    <p id="replay-summary"></p>
-    <div class="replay-layout">
-      <section>
-        <div id="replay-board" aria-label="Recorded board position"></div>
-        <div class="replay-controls"><button id="replay-prev" type="button" class="button button--secondary">Previous</button><input id="replay-slider" type="range" min="0" max="0" value="0" aria-label="Playing turn"><button id="replay-next" type="button" class="button button--secondary">Next</button></div>
-        <p id="replay-position" aria-live="polite"></p>
-        <p id="replay-keys"></p>
-        <h3>Square / diamond completion cells</h3>
-        <p id="replay-threats"></p>
-        <p class="replay-note">Geometric placement opportunities only; a win still requires both returned Keys, the correct handed colour and a legal turn.</p>
-      </section>
-      <section>
-        <h3>Playing turns</h3><p class="replay-note">Use ↑ / ↓ arrow keys to step through the moves.</p><p id="replay-counts"></p>
-        <div id="replay-log" aria-label="Recorded playing turns"></div>
-      </section>
-    </div>
-    <section class="replay-comparison"><h3>Game length comparison</h3><p id="game-lengths"></p><p class="replay-note">Completed games on this device, including imported games, across all game modes and difficulty levels. Export JSON to keep the full recording.</p><button type="button" class="button button--secondary" id="reset-game-lengths">Clear comparison</button></section>
-  </dialog>
-  <script src="js/rules.js?v=21.0.4"></script>
-  <script src="js/app.js?v=21.0.4"></script>
-  <script src="js/lipfty20-align.js?v=21.0.4"></script>
+  <script src="js/rules.js?v=21.0.5"></script>
+  <script src="js/app.js?v=21.0.5"></script>
+  <script src="js/lipfty20-align.js?v=21.0.5"></script>
 </body>
 </html>
 

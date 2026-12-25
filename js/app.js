@@ -4,7 +4,7 @@
   // This is the version of the JavaScript actually running in this tab.
   // Build-info can update while an old tab stays open, so never use that
   // separate file as evidence that the currently executing code is new.
-  const APP_CODE_VERSION = "21.0.4";
+  const APP_CODE_VERSION = "21.0.5";
   function isNewerPublishedVersion(published) {
     if (typeof published !== "string" || !/^\d+\.\d+\.\d+$/.test(published)) return false;
     const currentParts = APP_CODE_VERSION.split(".").map(Number);
@@ -277,6 +277,7 @@
     return settings.undo && history.some(snap => !isComputer(undoActor(snap.state)));
   }
   function undo() {
+    if(replayClock)return;
     if (!canUndo()) return;
     clearOpeningDecisionNotice();
     clearTimeout(timer);
@@ -584,6 +585,7 @@
   }
 
   function chooseColour(colour, exactIndex = null) {
+    if(replayClock)return;
     if (!state.choosingColour || state.winner !== null) return;
     if (!availableChoiceColours().includes(colour)) return;
     checkpoint();
@@ -702,6 +704,7 @@
   }
 
   function resolveSwap(swap, exactIndex = null) {
+    if(replayClock)return;
     if (!state.pendingSwap) return;
     if (exactIndex !== null && (swap || isComputer(state.pendingSwap.decider) || !activeReserveIndices().includes(exactIndex))) return;
     checkpoint();
@@ -749,6 +752,7 @@
   }
 
   function placePiece(index) {
+    if(replayClock)return;
     if (state.winner !== null || state.choosingColour || state.board[index]) return;
     if(forbiddenPatternAction({type:'place',to:index})) {
       state.boardSelectionNotice='Illegal: you must return both Keys before completing a winning pattern.';
@@ -862,6 +866,7 @@
   }
 
   function moveOrJump(to) {
+    if(replayClock)return;
     if (!canMoveOrJump()) return;
     const from = state.selectedBoardIndex;
     if (from === null) return;
@@ -939,6 +944,7 @@
   }
 
   function handleInner(index) {
+    if(replayClock)return;
     if (state.pendingSwap || state.winner !== null ||
         isComputer(state.currentPlayer)) return;
     if (state.phase === "opening") { placeOpening(index); return; }
@@ -952,6 +958,7 @@
   // Bind a displayed Move/Jump target to its actual action. A stale target
   // click must never fall through to ordinary Place after selection changes.
   function handleRenderedDestination(to, from, kind, pieceId) {
+    if(replayClock)return;
     if (state.pendingSwap || state.winner !== null || state.choosingColour ||
         isComputer(state.currentPlayer) || state.selectedBoardIndex !== from ||
         state.board[from]?.id !== pieceId) return;
@@ -961,6 +968,7 @@
   }
 
   function chooseExactReserve(displayIndex) {
+    if(replayClock)return;
     if (!state.choosingColour || state.winner !== null || isComputer(state.colourChooser)) return;
     if (CORNERS.includes(displayIndex)) return;
     const colour = state.reserve.active[displayIndex];
@@ -1261,6 +1269,7 @@
   }
 
   function computerChooseColour() {
+    if(replayClock)return;
     if (!isComputer(state.colourChooser) || !state.choosingColour) return;
 
     if (state.phase === "opening") {
@@ -1298,6 +1307,7 @@
   }
 
   function computerPlay() {
+    if(replayClock)return;
     if (!isComputer(state.currentPlayer) || state.choosingColour || state.winner !== null) return;
     if (state.phase === "opening") {
       const choices = ANCHORS.filter(i => !state.board[i]);
@@ -1387,6 +1397,7 @@
   }
 
   function processFlow() {
+    if(replayClock)return;
     clearTimeout(timer);
     // Wait for the player to acknowledge the computer's opening decision.
     if (openingDecisionPending) return;
@@ -1627,24 +1638,24 @@
   // Display ordinary unplaced pieces only (never the Red/Blue qualification
   // specials). Follow the actual exchange state, not the visible reserve tile:
   // both players may simultaneously hold a piece during a Move or Jump.
-  function ordinaryPiecesHeld() {
+  function ordinaryPiecesHeld(s=state) {
     const held=[null,null];
-    if(state.phase!=="main" || state.finalFourPhase) return held;
-    const c=state.consequence;
+    if(s.phase!=="main" || s.finalFourPhase) return held;
+    const c=s.consequence;
     if(c?.type==="move-handover") {
       held[c.mover]=c.heldColour;
       return held;
     }
     if(c?.type?.startsWith("two-held-")) {
       if(["two-held-choice","two-held-move-second","two-held-move-last"].includes(c.type))
-        held[c.first]=c.firstHeld.colour;
+        held[c.first]=c.firstHeld?.colour;
       if(["two-held-choice","two-held-force-second","two-held-move-second"].includes(c.type))
-        held[c.second]=c.secondHeld.colour;
+        held[c.second]=c.secondHeld?.colour;
       return held;
     }
-    if(!state.choosingColour && !state.pendingSwap &&
-       ((state.selectedReserveIndex!==null && !CORNERS.includes(state.selectedReserveIndex)) || state.redeployPiece))
-      held[state.currentPlayer]=state.redeployPiece?.colour || state.assignedColour;
+    if(!s.choosingColour && !s.pendingSwap &&
+       ((s.selectedReserveIndex!==null && !CORNERS.includes(s.selectedReserveIndex)) || s.redeployPiece))
+      held[s.currentPlayer]=s.redeployPiece?.colour || s.assignedColour;
     return held;
   }
 
@@ -1695,6 +1706,7 @@
   }
 
   function render() {
+    if(replayClock)return;
     applyColours();
     renderQualificationPanel();
     el("qualification-help").textContent = spacedMode()
@@ -1793,6 +1805,7 @@
   }
 
   function startGame() {
+    if(replayClock)return;
     clearOpeningDecisionNotice();
     clearTimeout(timer); resultRecorded=false; recordedResult=null; nextPieceId=1; history=[]; resetGameRecording(); state=freshState();
     applyColours(); initialiseClock(); gameCheckpoints.push(recordSnapshot()); render(); processFlow();
@@ -1873,6 +1886,7 @@
   function renderStatistics(){const stats=loadStats(),box=el("statistics-content"),tile=(v,l)=>`<span><strong>${v}</strong><small>${l}</small></span>`;box.innerHTML=`<h3>Against the computer</h3><div class="statistics-summary">${tile(stats.computer.played,"Played")}${tile(stats.computer.won,"You won")}${tile(stats.computer.lost,"Computer won")}${tile(stats.computer.drawn,"Draws")}</div><h3>Two players</h3><div class="statistics-summary">${tile(stats.two.played,"Played")}${tile(stats.two.p1,"Player 1 won")}${tile(stats.two.p2,"Player 2 won")}${tile(stats.two.drawn,"Draws")}</div>`;}
 
   function jumpToEndTest(){
+    if(replayClock)return;
     clearOpeningDecisionNotice();
     clearTimeout(timer); resultRecorded=false; recordedResult=null; nextPieceId=1; history=[]; resetGameRecording(); state=freshState();
     state.phase="main"; state.openingPlaced=4; state.openingRemaining={black:0,white:0}; state.swapDone=true;
@@ -2048,25 +2062,78 @@
     seekReplay(replayIndex+delta,target?.type!=="range");
   }
   function renderReplayFrame(){
-    const f=replayFrames[replayIndex],s=f.state,data=replayData,board=el("replay-board");
+    const f=replayFrames[replayIndex],s=f.state,data=replayData,board=boardEl;
+    document.documentElement.style.setProperty("--piece-black",replayCss(data,"black"));
+    document.documentElement.style.setProperty("--piece-white",replayCss(data,"white"));
     board.replaceChildren();
     for(let i=0;i<64;i++){
       const r=Math.floor(i/8),c=i%8,inner=r>0&&r<7&&c>0&&c<7,j=(r-1)*6+c-1;
-      const cell=document.createElement("div");cell.className="replay-cell"+(inner?"":" replay-reserve")+(inner&&s.winningCells.includes(j)?" replay-win":"")+(inner&&f.action?.to===j?" replay-landing":"");
-      const colour=inner?s.board[j]?.colour:s.reserve.locked[i]||s.reserve.active[i];
-      if(colour){const token=document.createElement("span");token.className="replay-token"+(CORNERS.includes(i)?" replay-key":"");token.style.background=replayCss(data,colour);cell.appendChild(token);}
-      if(CORNERS.includes(i)){const label=document.createElement("small");label.textContent=i===0||i===63?"Move":"Jump";cell.appendChild(label);}
-      cell.title=inner?replayCoord(j):"Reserve";board.appendChild(cell);
+      const cell=document.createElement("div");
+      cell.className="cell "+((r+c)%2?"dark":"light")+(inner?" play-cell":" reserve-cell");
+      if(inner&&s.winningCells.includes(j))cell.className+=" winner replay-win";
+      if(inner&&f.action?.to===j)cell.className+=" replay-landing";
+      if(inner&&f.action?.from===j)cell.className+=" replay-source";
+      if(inner&&f.action?.over===j)cell.className+=" replay-jumped";
+      const piece=inner?s.board[j]:null;
+      const colour=inner?piece?.colour:s.reserve.locked[i]||s.reserve.active[i];
+      if(colour)cell.appendChild(renderPiece(colour,CORNERS.includes(i)||!!piece?.special));
+      if(CORNERS.includes(i)){
+        cell.className+=" key-corner";
+        const label=document.createElement("span");label.className="key-corner-label";label.textContent=i===0||i===63?"Move":"Jump";cell.appendChild(label);
+      }else if(!inner&&!colour)cell.className+=" empty-reserve";
+      cell.title=inner?replayCoord(j)+(f.action?.from===j?" · source":f.action?.over===j?" · jumped":f.action?.to===j?" · destination":""):"Reserve";
+      cell.setAttribute("role","gridcell");cell.setAttribute("aria-label",cell.title+(colour?" · "+replayColour(data,colour):" · empty"));
+      board.appendChild(cell);
     }
-    el("replay-slider").value=String(replayIndex);el("replay-prev").disabled=replayIndex===0;el("replay-next").disabled=replayIndex===replayFrames.length-1;
-    el("replay-position").textContent=`Turn ${totalTurns(s)} of ${totalTurns(data.state)} · ${actionLabel(data,f.action)}`;
-    el("replay-keys").textContent=[0,1].map(p=>`${replayName(data,p)} (${s.turnCounts[p]}): `+["move","jump"].map(k=>`${k==="move"?"Move":"Jump"} ${!s.heldRequirements[p][k]?"returned":s.completedRequirements[p][k]?"earned, pending":"needed"}`).join(" · ")).join("\n");
+    renderReplayPanels(data,s,f);
+    el("replay-slider").value=String(replayIndex);
+    el("replay-first").disabled=el("replay-prev").disabled=replayIndex===0;
+    el("replay-last").disabled=el("replay-next").disabled=replayIndex===replayFrames.length-1;
+    el("replay-position").textContent=`Turn ${totalTurns(s)} of ${totalTurns(data.state)}`;
     el("replay-threats").textContent=["black","white"].map(c=>`${replayColour(data,c)}: ${placementThreats(data,s,c).map(replayCoord).join(", ")||"none"}`).join(" · ");
     const list=el("replay-log");Array.from(list.children).forEach((btn,i)=>{
       const active=i===replayIndex;btn.classList.toggle("replay-log-active",active);
       btn.setAttribute("aria-current",active?"step":"false");btn.tabIndex=active?0:-1;
     });
     scrollReplayRow();
+  }
+  function renderReplayPanels(data,s,f){
+    const name=p=>replayName(data,p),colour=c=>replayColour(data,c);
+    el("turn-label").textContent="Replay";
+    currentEl.textContent=s.winner===null?(f.action?name(f.action.actor):"Starting position"):s.winner==="draw"?"Draw":name(s.winner)+" wins";
+    statusEl.textContent=actionLabel(data,f.action)+(f.events.length?" · "+f.events.join("; "):"");
+    el("board-note").textContent=`${data.settings.version==="advanced"?"Advanced":"Standard"} · Read-only replay · Green: destination · Dashed: source · Amber: jumped piece`;
+    el("reserve-heading").textContent="Reserve colours";
+    reserveInfoEl.textContent="Recorded position. Exit Replay to return to your live game.";
+    for(const [c,button] of [["black",blackBtn],["white",whiteBtn]]){
+      button.disabled=true;button.classList.toggle("reserve-button--required",s.winner===null&&!s.choosingColour&&s.assignedColour===c);
+      button.classList.remove("reserve-button--opening-available");
+      button.querySelector("strong").textContent=colour(c);
+      button.querySelector("small").textContent=s.reserve.active.filter((value,i)=>value===c&&!CORNERS.includes(i)).length+" available";
+      button.querySelector(".mini-piece").style.background=replayCss(data,c);
+      button.querySelector(".mini-piece").classList.remove("piece--special");
+      button.setAttribute("aria-label",colour(c)+" recorded reserve");
+    }
+    const mapping=s.sharedQualificationColours,ordinary=ordinaryPiecesHeld(s);
+    el("qualification-help").textContent=mapping?`${colour(mapping.move)} Move · ${colour(mapping.jump)} Jump`:"First Move/Jump will set both Key colours";
+    for(let p=0;p<2;p++){
+      el("qualification-name-"+p).textContent=`${name(p)} (${s.turnCounts[p]})`;
+      const flags=s.completedRequirements[p],held=s.heldRequirements[p],statuses=[];
+      for(const kind of ["move","jump"]){
+        const c=held[kind]?.colour||mapping?.[kind]||(kind==="move"?"white":"black");
+        const token=el("qualification-"+kind+"-piece-"+p),returned=flags[kind]&&!held[kind];
+        token.className="piece piece--special qualification-token piece--"+c+(flags[kind]?" qualification-token--returned":"")+(returned?" qualification-token--corner-returned":"");
+        token.style.backgroundColor=replayCss(data,c);
+        const label=`${colour(c)} ${kind==="move"?"Move":"Jump"} Key ${returned?"✓":flags[kind]?"earned, return pending":"needed"}`;
+        token.title=label;statuses.push(label);
+      }
+      el("qualification-status-"+p).textContent=mapping?statuses.join(" · ")+(flags.move&&flags.jump&&!held.move&&!held.jump?" — Unlocked":""):"First Move/Jump will set both Key colours";
+      const c=ordinary[p],token=el("held-piece-token-"+p);
+      token.className="piece held-pieces__token"+(c?" piece--"+c:" held-pieces__token--empty");
+      token.style.backgroundColor=c?replayCss(data,c):"";
+      el("held-piece-name-"+p).textContent=name(p);el("held-piece-status-"+p).textContent=c?colour(c)+" held":"None";
+      token.title=c?colour(c)+" ordinary piece held":"No ordinary piece held";
+    }
   }
   function scrollReplayRow(){
     // Scroll only the move list, never the review board or the whole page.
@@ -2076,19 +2143,34 @@
       else if(row.bottom>outer.bottom)list.scrollTop+=row.bottom-outer.bottom;
     }
   }
+  function setReplayMode(active){
+    document.documentElement.classList.toggle("replay-mode",active);
+    el("live-rules").hidden=active;el("game-review-panel").hidden=!active;
+    el("new-game").hidden=active;undoBtn.hidden=active;
+    el("close-game-review").hidden=!active;el("replay-controls").hidden=!active;
+    el("settings-button").disabled=active;
+    el("game-review-button").textContent=active?"Exit Replay":"Games";
+    el("game-review-button").setAttribute("aria-label",active?"Exit Replay and return to live game":"Review, import or export games");
+    if(active){swapBox.hidden=true;jumpChoiceBox.hidden=true;el("chess-clocks").hidden=true;
+      document.querySelector(".turn-status-row")?.classList.remove("chess-clock-enabled");}
+  }
   function openGameReview(){
-    // Pause the live game while reviewing, without replacing its state.
+    if(replayClock){closeGameReview();return;}
     const expired=settleClock();if(expired!==null)finishTimeLoss(expired);
     replayClock={remainingMs:[...clockRemainingMs],activePlayer:clockActivePlayer};
     clearTimeout(timer);stopClock();
     el("replay-message").textContent="";
-    try{showReplay(JSON.parse(encodeGame(exportGameData())));}catch(e){el("replay-message").textContent=e.message;}
-    el("game-review-dialog").showModal();
+    setReplayMode(true);
+    try{showReplay(JSON.parse(encodeGame(exportGameData())));}catch(e){
+      closeGameReview();statusEl.textContent="Unable to review the current game: "+e.message;return;
+    }
     scrollReplayRow();
   }
   function closeGameReview(){
     if(!replayClock)return;
-    restoreClock(replayClock);replayClock=null;processFlow();
+    restoreClock(replayClock);replayClock=null;
+    setReplayMode(false);el("turn-label").textContent="Current turn";
+    render();renderClocks();processFlow();
   }
   function downloadRecording(){
     if(!replayData)return;
@@ -2098,15 +2180,16 @@
     document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   async function importGameRecording(file){
-    if(!file)return;
+    if(!file||!replayClock)return;
+    const session=replayClock;
     try{
       requireGame(file.size<=25*1024*1024,"file exceeds 25 MB");
       const data=validateRecording(JSON.parse((await file.text()).replace(/^\uFEFF/,"")));
-      if(!el("game-review-dialog").open)return;
+      if(replayClock!==session)return;
       showReplay(data);
       el("replay-message").textContent=addGameLength(data)?"Imported for replay only. Your live game is unchanged.":"Imported; comparison statistics could not be saved.";
       renderGameLengths();
-    }catch(e){el("replay-message").textContent=e.message;}
+    }catch(e){if(replayClock===session)el("replay-message").textContent=e.message;}
   }
 
   blackBtn.addEventListener("click",()=>{playTone("select");chooseColour("black");});
@@ -2123,9 +2206,10 @@
   });
   undoBtn.addEventListener("click",undo);
   el("game-review-button").addEventListener("click",openGameReview);
-  el("close-game-review").addEventListener("click",()=>el("game-review-dialog").close());
-  el("game-review-dialog").addEventListener("close",closeGameReview);
-  el("game-review-dialog").addEventListener("keydown",handleReplayKey);
+  el("close-game-review").addEventListener("click",closeGameReview);
+  document.addEventListener("keydown",event=>{if(replayClock&&!el("help-dialog").open)handleReplayKey(event);});
+  el("replay-first").addEventListener("click",()=>seekReplay(0));
+  el("replay-last").addEventListener("click",()=>seekReplay(replayFrames.length-1));
   el("replay-current").addEventListener("click",()=>{try{showReplay(JSON.parse(encodeGame(exportGameData())));el("replay-message").textContent="Current game";}catch(e){el("replay-message").textContent=e.message;}});
   el("replay-download").addEventListener("click",downloadRecording);
   el("replay-import").addEventListener("change",e=>{importGameRecording(e.target.files[0]);e.target.value="";});
