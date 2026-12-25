@@ -4,7 +4,7 @@
   // This is the version of the JavaScript actually running in this tab.
   // Build-info can update while an old tab stays open, so never use that
   // separate file as evidence that the currently executing code is new.
-  const APP_CODE_VERSION = "21.0.2";
+  const APP_CODE_VERSION = "21.0.3";
   function isNewerPublishedVersion(published) {
     if (typeof published !== "string" || !/^\d+\.\d+\.\d+$/.test(published)) return false;
     const currentParts = APP_CODE_VERSION.split(".").map(Number);
@@ -261,10 +261,14 @@
     state.turnCounts[state.currentPlayer] += 1;
   }
   function checkpoint() {
-    if (!settings.undo || state.winner !== null) return;
-    settleClock();
-    history.push({ state: cloneState(state), clock: { remainingMs: [...clockRemainingMs], activePlayer: clockActivePlayer } });
-    if (history.length > 60) history.shift();
+    if (state.winner !== null) return;
+    if (settings.undo) settleClock();
+    const snap=recordSnapshot();
+    gameCheckpoints.push(snap);
+    if (settings.undo) {
+      history.push(snap);
+      if (history.length > 60) history.shift();
+    }
   }
   function undoActor(s) {
     return s.pendingSwap ? s.pendingSwap.decider : s.choosingColour ? s.colourChooser : s.currentPlayer;
@@ -281,6 +285,8 @@
     // Return to a human decision, so the computer cannot immediately replay it.
     do { snap = history.pop(); } while (isComputer(undoActor(snap.state)));
 
+    const branch=gameCheckpoints.indexOf(snap);
+    if(branch>=0)gameCheckpoints.length=branch;
     state = snap.state;
     // Selection is a transient input gesture, not part of the board position.
     // Re-selecting the restored source used to toggle it OFF, so a retry of
@@ -1788,8 +1794,8 @@
 
   function startGame() {
     clearOpeningDecisionNotice();
-    clearTimeout(timer); resultRecorded=false; recordedResult=null; nextPieceId=1; history=[]; state=freshState();
-    applyColours(); initialiseClock(); render(); processFlow();
+    clearTimeout(timer); resultRecorded=false; recordedResult=null; nextPieceId=1; history=[]; resetGameRecording(); state=freshState();
+    applyColours(); initialiseClock(); gameCheckpoints.push(recordSnapshot()); render(); processFlow();
   }
 
   function playTone(kind="move") {
@@ -1846,13 +1852,16 @@
   function emptyStats(){return{computer:{played:0,won:0,lost:0,drawn:0},two:{played:0,p1:0,p2:0,drawn:0}};}
   function loadStats(){try{const x=JSON.parse(localStorage.getItem(STATS_KEY)||"null"),b=emptyStats();return x?{computer:{...b.computer,...x.computer},two:{...b.two,...x.two}}:b;}catch(_){return emptyStats();}}
   function maybeRecordResult(){
-    if(resultRecorded||state?.winner===null)return; resultRecorded=true; const stats=loadStats();
+    if(resultRecorded||state?.winner===null)return; resultRecorded=true;
+    addGameLength(exportGameData());
+    const stats=loadStats();
     const group=settings.mode==="computer"?"computer":"two";
     const outcome=state.winner==="draw"?"drawn":group==="computer"?(state.winner===0?"won":"lost"):(state.winner===0?"p1":"p2");
     stats[group].played++; stats[group][outcome]++;
     try{localStorage.setItem(STATS_KEY,JSON.stringify(stats)); recordedResult={group,outcome};}catch(_){}
   }
   function rollbackResult(){
+    removeCurrentGameLength();
     if(recordedResult){
       const stats=loadStats(),{group,outcome}=recordedResult;
       stats[group].played=Math.max(0,stats[group].played-1);
@@ -1865,7 +1874,7 @@
 
   function jumpToEndTest(){
     clearOpeningDecisionNotice();
-    clearTimeout(timer); resultRecorded=false; recordedResult=null; nextPieceId=1; history=[]; state=freshState();
+    clearTimeout(timer); resultRecorded=false; recordedResult=null; nextPieceId=1; history=[]; resetGameRecording(); state=freshState();
     state.phase="main"; state.openingPlaced=4; state.openingRemaining={black:0,white:0}; state.swapDone=true;
     state.board=Array(36).fill(null);
     const fallback=[[1,"black"],[2,"white"],[3,"white"],[4,"black"],[8,"black"],[11,"white"],[12,"black"],[14,"white"],[15,"black"],[16,"black"],[17,"white"],[19,"black"],[20,"black"],[21,"white"],[22,"white"],[23,"black"],[24,"white"],[25,"white"],[26,"white"],[27,"black"],[29,"white"],[31,"black"],[33,"black"],[34,"white"]];
@@ -1873,6 +1882,197 @@
     state.reserve.active.fill(null); state.reserve.active[1]="black"; state.reserve.active[2]="white";
     state.currentPlayer=0; state.colourChooser=0; state.choosingColour=true; state.assignedColour=null; state.selectedReserveIndex=null;
     initialiseClock(); render(); processFlow();
+  }
+
+  // A complete, independent recording of the surviving game branch.
+  // Undo remains limited to its existing 60 decisions; recording is not.
+  let gameCheckpoints = [], gameSerial = 0, gameId = "";
+  let replayData = null, replayFrames = [], replayIndex = 0, replayClock = null;
+  const GAME_LENGTH_KEY = "lipfty21-game-lengths";
+  function resetGameRecording() {
+    gameCheckpoints = [];
+    gameId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${++gameSerial}`;
+  }
+  function recordSnapshot() {
+    return {state:cloneState(state),clock:{remainingMs:[...clockRemainingMs],activePlayer:clockActivePlayer}};
+  }
+  function exportGameData() {
+    return {format:"Lipfty-game",schemaVersion:1,version:APP_CODE_VERSION,gameId,
+      settings:{...settings},state:cloneState(state),checkpoints:gameCheckpoints,
+      clock:replayClock?{remainingMs:[...replayClock.remainingMs],activePlayer:replayClock.activePlayer}:{remainingMs:[...clockRemainingMs],activePlayer:clockActivePlayer}};
+  }
+  function encodeGame(data) {
+    return JSON.stringify(data,(_key,value)=>value instanceof Set?[...value]:value instanceof Map?[...value.entries()]:value);
+  }
+  function totalTurns(s) { return s.turnCounts[0]+s.turnCounts[1]; }
+  function replayCoord(i) { return "ABCDEF"[i%6]+(Math.floor(i/6)+1); }
+  function replayName(data,p) {
+    return p===1&&data.settings.mode==="computer"?"Computer":data.settings[p===0?"player1":"player2"]||(p===0?"Player":"Player 2");
+  }
+  function replayColour(data,c) { return COLOURS[data.settings[c==="black"?"colour1":"colour2"]][0]; }
+  function replayCss(data,c) { return COLOURS[data.settings[c==="black"?"colour1":"colour2"]][1]; }
+  function requireGame(condition,reason) { if(!condition) throw Error("Invalid game: "+reason); }
+  function validateRecording(raw) {
+    requireGame(raw&&typeof raw==="object","missing data");
+    requireGame(raw.format===undefined&&raw.version==="21.0.2" || raw.format==="Lipfty-game"&&raw.schemaVersion===1,"unsupported recording format");
+    const cfg=raw.settings;
+    requireGame(cfg&&["spaced","advanced"].includes(cfg.version)&&["computer","two"].includes(cfg.mode),"unsupported game settings");
+    requireGame(Object.hasOwn(COLOURS,cfg.colour1)&&Object.hasOwn(COLOURS,cfg.colour2)&&cfg.colour1!==cfg.colour2,"invalid colours");
+    for(const field of ["player1","player2"]) requireGame(cfg[field]===undefined||typeof cfg[field]==="string"&&cfg[field].length<=200,"invalid player name");
+    requireGame(Array.isArray(raw.checkpoints)&&raw.checkpoints.length<=20000,"invalid checkpoints");
+    const isColour=c=>c==="black"||c==="white";
+    const all=[...raw.checkpoints.map(x=>x?.state),raw.state];
+    for(const s of all){
+      requireGame(s&&Array.isArray(s.board)&&s.board.length===36,"invalid board");
+      const ids=new Set();
+      for(const piece of s.board) if(piece!==null){
+        requireGame(piece&&typeof piece==="object"&&Number.isSafeInteger(piece.id)&&!ids.has(piece.id)&&isColour(piece.colour),"invalid playing piece");
+        ids.add(piece.id);
+      }
+      requireGame(s.reserve&&["active","locked"].every(k=>Array.isArray(s.reserve[k])&&s.reserve[k].length===64&&s.reserve[k].every(c=>c===null||isColour(c))),"invalid reserve");
+      requireGame(Array.isArray(s.turnCounts)&&s.turnCounts.length===2&&s.turnCounts.every(n=>Number.isSafeInteger(n)&&n>=0),"invalid turn counts");
+      requireGame([0,1].includes(s.currentPlayer)&&[0,1].includes(s.colourChooser),"invalid player");
+      requireGame([null,0,1,"draw"].includes(s.winner),"invalid result");
+      requireGame(Array.isArray(s.winningCells)&&s.winningCells.every(i=>Number.isInteger(i)&&i>=0&&i<36),"invalid winning cells");
+      requireGame(Array.isArray(s.completedRequirements)&&s.completedRequirements.length===2&&s.completedRequirements.every(x=>x&&["move","jump"].every(k=>typeof x[k]==="boolean")),"invalid Key requirements");
+      requireGame(Array.isArray(s.heldRequirements)&&s.heldRequirements.length===2&&s.heldRequirements.every(x=>x&&["move","jump"].every(k=>x[k]===null||x[k]&&isColour(x[k].colour))),"invalid held Keys");
+      requireGame(s.sharedQualificationColours===null||s.sharedQualificationColours&&isColour(s.sharedQualificationColours.move)&&isColour(s.sharedQualificationColours.jump)&&s.sharedQualificationColours.move!==s.sharedQualificationColours.jump,"invalid Key colours");
+    }
+    requireGame(totalTurns(all[0])===0,"recording does not include the start of the game");
+    for(let i=1;i<all.length;i++){
+      const a=all[i-1],b=all[i],delta=b.turnCounts.map((n,p)=>n-a.turnCounts[p]);
+      requireGame(delta.every(n=>n===0||n===1)&&delta[0]+delta[1]<=1,"missing or inconsistent playing turns");
+      if(delta[0]+delta[1]) requireGame(!!describeAction(a,b),"invalid action transition");
+      else requireGame(a.board.every((p,j)=>p?.id===b.board[j]?.id&&p?.colour===b.board[j]?.colour),"board changed without a playing turn");
+    }
+    return raw;
+  }
+  function describeAction(a,b){
+    const actor=b.turnCounts.findIndex((n,p)=>n>a.turnCounts[p]);
+    if(actor<0)return null;
+    const before=new Map(),after=new Map();
+    a.board.forEach((p,i)=>{if(p)before.set(p.id,{i,p});});
+    b.board.forEach((p,i)=>{if(p)after.set(p.id,{i,p});});
+    const added=[...after].filter(([id])=>!before.has(id)).map(([,v])=>v);
+    const removed=[...before].filter(([id])=>!after.has(id)).map(([,v])=>v);
+    const moved=[...after].filter(([id,v])=>before.has(id)&&before.get(id).i!==v.i).map(([id,v])=>({from:before.get(id).i,to:v.i,colour:v.p.colour}));
+    const stable=[...after].every(([id,v])=>!before.has(id)||before.get(id).p.colour===v.p.colour);
+    if(!stable)return null;
+    const common={actor,turn:totalTurns(b),playerTurn:b.turnCounts[actor],phase:a.consequence?.type||null};
+    if(added.length===1&&!removed.length&&!moved.length)return {...common,type:"Place",to:added[0].i,colour:added[0].p.colour};
+    if(!added.length&&moved.length===1&&removed.length<=1)return {...common,type:removed.length?"Jump":"Move",...moved[0],over:removed[0]?.i};
+    return null;
+  }
+  function makeReplayFrames(data){
+    const list=[...data.checkpoints.map(x=>x.state),data.state];
+    const frames=[{state:list[0],action:null,events:[]}];
+    for(let i=1;i<list.length;i++){
+      const a=list[i-1],b=list[i],action=describeAction(a,b);
+      if(action)frames.push({state:b,action,events:[]});
+      const f=frames[frames.length-1]; f.state=b;
+      for(let p=0;p<2;p++)for(const kind of ["move","jump"]){
+        if(!a.completedRequirements[p][kind]&&b.completedRequirements[p][kind])f.events.push(`${replayName(data,p)} earns ${kind} Key`);
+        if(a.heldRequirements[p][kind]&&!b.heldRequirements[p][kind])f.events.push(`${replayName(data,p)} returns ${kind} Key`);
+      }
+      if(!a.sharedQualificationColours&&b.sharedQualificationColours)f.events.push(`${replayColour(data,b.sharedQualificationColours.move)} Move / ${replayColour(data,b.sharedQualificationColours.jump)} Jump`);
+    }
+    return frames;
+  }
+  function actionLabel(data,a){
+    if(!a)return "Starting position";
+    return `${a.turn}. ${replayName(data,a.actor)} · ${replayColour(data,a.colour)} ${a.type} ${a.from===undefined?"":replayCoord(a.from)+" → "}${replayCoord(a.to)}${a.over===undefined?"":" over "+replayCoord(a.over)}${a.phase?" (exchange)":""}`;
+  }
+  function placementThreats(data,s,colour){
+    const patterns=data.settings.version==="advanced"?[...SPACED_SQUARES,...SPACED_DIAMONDS]:SPACED_SQUARES;
+    return [...new Set(patterns.filter(p=>p.filter(i=>s.board[i]?.colour===colour).length===3&&p.filter(i=>!s.board[i]).length===1).map(p=>p.find(i=>!s.board[i])))].sort((a,b)=>a-b);
+  }
+  function gameLengthEntries(){
+    try{const rows=JSON.parse(localStorage.getItem(GAME_LENGTH_KEY)||"[]");return Array.isArray(rows)?rows.filter(r=>r&&typeof r.id==="string"&&["spaced","advanced"].includes(r.version)&&Number.isSafeInteger(r.turns)&&r.turns>=0):[];}catch(_){return [];}
+  }
+  function saveGameLengths(rows){try{localStorage.setItem(GAME_LENGTH_KEY,JSON.stringify(rows));return true;}catch(_){return false;}}
+  function recordingId(data){
+    if(typeof data.gameId==="string"&&data.gameId.length<=100&&data.gameId)return data.gameId;
+    // Legacy DevTools export has no ID. Stable local fingerprint for de-duplication.
+    const str=JSON.stringify([data.settings.version,data.checkpoints[0]?.state.reserve.active,data.state.turnCounts,data.state.board,data.state.winner,data.checkpoints.map(x=>x.state.board)]);
+    let h=2166136261;for(let i=0;i<str.length;i++)h=Math.imul(h^str.charCodeAt(i),16777619);
+    return "legacy-"+(h>>>0).toString(16);
+  }
+  function addGameLength(data){
+    if(data.state.winner===null)return true;
+    const rows=gameLengthEntries(),id=recordingId(data);
+    if(rows.some(r=>r.id===id))return true;
+    rows.push({id,version:data.settings.version,turns:totalTurns(data.state),mode:data.settings.mode,level:data.settings.level});
+    return saveGameLengths(rows);
+  }
+  function removeCurrentGameLength(){if(gameId)saveGameLengths(gameLengthEntries().filter(r=>r.id!==gameId));}
+  function renderGameLengths(){
+    const rows=gameLengthEntries();
+    el("game-lengths").textContent=["spaced","advanced"].map(v=>{
+      const group=rows.filter(r=>r.version===v),n=group.length;
+      return `${v==="spaced"?"Standard":"Advanced"}: ${n} completed ${n===1?"game":"games"}${n?" · avg "+(group.reduce((sum,r)=>sum+r.turns,0)/n).toFixed(1)+" turns · range "+Math.min(...group.map(r=>r.turns))+"–"+Math.max(...group.map(r=>r.turns)):""}`;
+    }).join("\n");
+  }
+  function showReplay(data){
+    replayData=validateRecording(data);replayFrames=makeReplayFrames(data);replayIndex=replayFrames.length-1;
+    el("replay-slider").max=String(replayIndex);
+    const counts=[{Place:0,Move:0,Jump:0},{Place:0,Move:0,Jump:0}];
+    for(const {action:a} of replayFrames)if(a)counts[a.actor][a.type]++;
+    el("replay-summary").textContent=`v${data.version} · ${data.settings.version==="advanced"?"Advanced":"Standard"} · ${totalTurns(data.state)} turns · ${data.state.winner===null?"In progress":data.state.winner==="draw"?"Draw":replayName(data,data.state.winner)+" wins"}`;
+    el("replay-counts").textContent=counts.map((c,p)=>`${replayName(data,p)}: ${data.state.turnCounts[p]} turns (${c.Place} Place, ${c.Move} Move, ${c.Jump} Jump)`).join("\n");
+    const list=el("replay-log");list.replaceChildren();
+    for(let i=0;i<replayFrames.length;i++){
+      const f=replayFrames[i],btn=document.createElement("button");btn.type="button";btn.className="replay-log-row";btn.textContent=actionLabel(data,f.action)+(f.events.length?" · "+f.events.join("; "):"");
+      btn.addEventListener("click",()=>{replayIndex=i;renderReplayFrame();});list.appendChild(btn);
+    }
+    renderReplayFrame();renderGameLengths();
+  }
+  function renderReplayFrame(){
+    const f=replayFrames[replayIndex],s=f.state,data=replayData,board=el("replay-board");
+    board.replaceChildren();
+    for(let i=0;i<64;i++){
+      const r=Math.floor(i/8),c=i%8,inner=r>0&&r<7&&c>0&&c<7,j=(r-1)*6+c-1;
+      const cell=document.createElement("div");cell.className="replay-cell"+(inner?"":" replay-reserve")+(inner&&s.winningCells.includes(j)?" replay-win":"")+(inner&&f.action?.to===j?" replay-landing":"");
+      const colour=inner?s.board[j]?.colour:s.reserve.locked[i]||s.reserve.active[i];
+      if(colour){const token=document.createElement("span");token.className="replay-token"+(CORNERS.includes(i)?" replay-key":"");token.style.background=replayCss(data,colour);cell.appendChild(token);}
+      if(CORNERS.includes(i)){const label=document.createElement("small");label.textContent=i===0||i===63?"Move":"Jump";cell.appendChild(label);}
+      cell.title=inner?replayCoord(j):"Reserve";board.appendChild(cell);
+    }
+    el("replay-slider").value=String(replayIndex);el("replay-prev").disabled=replayIndex===0;el("replay-next").disabled=replayIndex===replayFrames.length-1;
+    el("replay-position").textContent=`Turn ${totalTurns(s)} of ${totalTurns(data.state)} · ${actionLabel(data,f.action)}`;
+    el("replay-keys").textContent=[0,1].map(p=>`${replayName(data,p)} (${s.turnCounts[p]}): `+["move","jump"].map(k=>`${k==="move"?"Move":"Jump"} ${!s.heldRequirements[p][k]?"returned":s.completedRequirements[p][k]?"earned, pending":"needed"}`).join(" · ")).join("\n");
+    el("replay-threats").textContent=["black","white"].map(c=>`${replayColour(data,c)}: ${placementThreats(data,s,c).map(replayCoord).join(", ")||"none"}`).join(" · ");
+    const list=el("replay-log");Array.from(list.children).forEach((btn,i)=>{btn.classList.toggle("replay-log-active",i===replayIndex);btn.setAttribute("aria-current",i===replayIndex?"step":"false");});
+  }
+  function openGameReview(){
+    // Pause the live game while reviewing, without replacing its state.
+    const expired=settleClock();if(expired!==null)finishTimeLoss(expired);
+    replayClock={remainingMs:[...clockRemainingMs],activePlayer:clockActivePlayer};
+    clearTimeout(timer);stopClock();
+    el("replay-message").textContent="";
+    try{showReplay(JSON.parse(encodeGame(exportGameData())));}catch(e){el("replay-message").textContent=e.message;}
+    el("game-review-dialog").showModal();
+  }
+  function closeGameReview(){
+    if(!replayClock)return;
+    restoreClock(replayClock);replayClock=null;processFlow();
+  }
+  function downloadRecording(){
+    if(!replayData)return;
+    const blob=new Blob([encodeGame(replayData)],{type:"application/json"});
+    const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;
+    a.download=`Lipfty-${replayData.settings.version==="advanced"?"Advanced":"Standard"}-${totalTurns(replayData.state)}-turns-${new Date().toISOString().replace(/[:.]/g,"-")}.json`;
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  async function importGameRecording(file){
+    if(!file)return;
+    try{
+      requireGame(file.size<=25*1024*1024,"file exceeds 25 MB");
+      const data=validateRecording(JSON.parse((await file.text()).replace(/^\uFEFF/,"")));
+      if(!el("game-review-dialog").open)return;
+      showReplay(data);
+      el("replay-message").textContent=addGameLength(data)?"Imported for replay only. Your live game is unchanged.":"Imported; comparison statistics could not be saved.";
+      renderGameLengths();
+    }catch(e){el("replay-message").textContent=e.message;}
   }
 
   blackBtn.addEventListener("click",()=>{playTone("select");chooseColour("black");});
@@ -1888,6 +2088,17 @@
     dismissOpeningDecision();
   });
   undoBtn.addEventListener("click",undo);
+  el("game-review-button").addEventListener("click",openGameReview);
+  el("close-game-review").addEventListener("click",()=>el("game-review-dialog").close());
+  el("game-review-dialog").addEventListener("close",closeGameReview);
+  el("replay-current").addEventListener("click",()=>{try{showReplay(JSON.parse(encodeGame(exportGameData())));el("replay-message").textContent="Current game";}catch(e){el("replay-message").textContent=e.message;}});
+  el("replay-download").addEventListener("click",downloadRecording);
+  el("replay-import").addEventListener("change",e=>{importGameRecording(e.target.files[0]);e.target.value="";});
+  el("replay-prev").addEventListener("click",()=>{if(replayIndex>0){replayIndex--;renderReplayFrame();}});
+  el("replay-next").addEventListener("click",()=>{if(replayIndex<replayFrames.length-1){replayIndex++;renderReplayFrame();}});
+  el("replay-slider").addEventListener("input",e=>{replayIndex=Number(e.target.value);renderReplayFrame();});
+  el("reset-game-lengths").addEventListener("click",()=>{if(confirm("Clear the recorded Standard and Advanced game-length comparison on this device?")){saveGameLengths([]);renderGameLengths();}});
+
 
   let versionTaps=[]; function handleVersionTap(){const now=Date.now();versionTaps=versionTaps.filter(t=>now-t<=3000);versionTaps.push(now);if(versionTaps.length>=5){versionTaps=[];jumpToEndTest();}}
   [el("app-version"),el("mobile-version")].filter(Boolean).forEach(x=>x.addEventListener("click",handleVersionTap));

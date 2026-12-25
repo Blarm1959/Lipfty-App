@@ -22,6 +22,7 @@
       <div><p class="eyebrow">Shared-piece strategy</p><h1>Lipfty</h1></div>
       <span class="mobile-version" id="mobile-version" aria-hidden="true"></span>
       <div class="header-actions">
+        <button id="game-review-button" class="icon-button game-review-button" type="button" aria-label="Review, import or export games">Games</button>
         <button class="icon-button" id="help-button" type="button" aria-label="How to play">?</button>
         <button class="icon-button" id="settings-button" type="button" aria-label="Settings">⚙</button>
       </div>
@@ -114,7 +115,7 @@
       <section class="action-bar">
         <div class="action-bar-left"><button class="button button--secondary" id="new-game" type="button">New game</button></div>
         <div class="action-bar-centre"><button class="button button--secondary" id="undo" type="button">Undo</button></div>
-        <div class="build-info"><span id="app-version">Version 21.0.2</span><span id="build-reference"></span></div>
+        <div class="build-info"><span id="app-version">Version 21.0.3</span><span id="build-reference"></span></div>
       </section>
     </main>
   </div>
@@ -212,14 +213,42 @@
     <p><strong>When both hold one piece.</strong> If the first holder Places, the other must Place, and the first holder then chooses the next ordinary piece for the other. If the first holder instead Moves, the other must Place, the first holder then must Place, and the second holder chooses the next piece for the first. No further Move or Jump is legal during the compulsory placements. Nobody may ever receive a second unplaced piece. Both earned Keys return automatically when the exchange finishes.</p>
     <p><strong>Deadline.</strong> When all ordinary reserves are exhausted, one unlocked player wins if the other has not returned both Keys. If neither or both are unlocked and no winning pattern has been formed, the game is drawn. Returned Keys stay in their corners.</p>
     <p><strong>Illegal patterns and compulsory placements.</strong> Before both Keys return, completing a winning pattern is illegal, even during a compulsory placement. Standard counts spaced squares; Advanced adds spaced 45° diamonds. Lines and tight shapes do not count. A Jump is judged after removing the jumped piece. If no legal action remains the compulsory player forfeits; an ordinary player may choose any legal alternative. The just-moved/jumped piece remains temporarily protected.</p>
+    <p><strong>Game review.</strong> Games opens a read-only replay of every playing turn, including Key events. Export JSON to keep a game; import a saved JSON to review it without replacing the live game. Completed game lengths are compared locally.</p>
     <p><strong>Continuing.</strong> New game starts a fresh game with the reserves and corners reset. Applying Settings also starts a new game. Clocks reset; individual-game statistics are retained.</p>
     <p><strong>Computer play speed.</strong> In Settings choose Immediate, 1, 2 or 3 seconds (2 seconds by default). Each computer board action, including each compulsory placement, is delayed separately. Human actions are not delayed. The clock and Undo otherwise work as before.</p>
     <p><strong>Clock and Undo.</strong> Time expiry ends the game; under the v19 qualification rule an opponent who has not completed both actions does not receive a victory. Undo restores position, clock and statistics and returns to a human decision against the computer.</p>
   </div></dialog>
 
-  <script src="js/rules.js?v=21.0.2"></script>
-  <script src="js/app.js?v=21.0.2"></script>
-  <script src="js/lipfty20-align.js?v=21.0.2"></script>
+  <dialog id="game-review-dialog" aria-labelledby="game-review-title">
+    <div class="dialog-heading"><h2 id="game-review-title">Game review</h2><button id="close-game-review" class="dialog-close" type="button" aria-label="Return to live game">×</button></div>
+    <div class="replay-toolbar">
+      <button type="button" class="button button--secondary" id="replay-current">Current game</button>
+      <button type="button" class="button button--secondary" id="replay-download">Export JSON</button>
+      <label class="button button--secondary replay-file">Import JSON<input id="replay-import" type="file" accept=".json,application/json"></label>
+    </div>
+    <p class="replay-note">Review is read-only; close it to continue the paused live game. Export before starting a new game to retain its full recording.</p>
+    <p id="replay-message" role="status"></p>
+    <p id="replay-summary"></p>
+    <div class="replay-layout">
+      <section>
+        <div id="replay-board" aria-label="Recorded board position"></div>
+        <div class="replay-controls"><button id="replay-prev" type="button" class="button button--secondary">Previous</button><input id="replay-slider" type="range" min="0" max="0" value="0" aria-label="Playing turn"><button id="replay-next" type="button" class="button button--secondary">Next</button></div>
+        <p id="replay-position" aria-live="polite"></p>
+        <p id="replay-keys"></p>
+        <h3>Square / diamond completion cells</h3>
+        <p id="replay-threats"></p>
+        <p class="replay-note">Geometric placement opportunities only; a win still requires both returned Keys, the correct handed colour and a legal turn.</p>
+      </section>
+      <section>
+        <h3>Playing turns</h3><p id="replay-counts"></p>
+        <div id="replay-log" aria-label="Recorded playing turns"></div>
+      </section>
+    </div>
+    <section class="replay-comparison"><h3>Game length comparison</h3><p id="game-lengths"></p><p class="replay-note">Completed games on this device, including imported games, across all game modes and difficulty levels. Export JSON to keep the full recording.</p><button type="button" class="button button--secondary" id="reset-game-lengths">Clear comparison</button></section>
+  </dialog>
+  <script src="js/rules.js?v=21.0.3"></script>
+  <script src="js/app.js?v=21.0.3"></script>
+  <script src="js/lipfty20-align.js?v=21.0.3"></script>
 </body>
 </html>
 
