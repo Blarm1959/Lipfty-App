@@ -4,7 +4,7 @@
   // This is the version of the JavaScript actually running in this tab.
   // Build-info can update while an old tab stays open, so never use that
   // separate file as evidence that the currently executing code is new.
-  const APP_CODE_VERSION = "21.0.5";
+  const APP_CODE_VERSION = "21.0.6";
   function isNewerPublishedVersion(published) {
     if (typeof published !== "string" || !/^\d+\.\d+\.\d+$/.test(published)) return false;
     const currentParts = APP_CODE_VERSION.split(".").map(Number);
@@ -1900,11 +1900,12 @@
 
   // A complete, independent recording of the surviving game branch.
   // Undo remains limited to its existing 60 decisions; recording is not.
-  let gameCheckpoints = [], gameSerial = 0, gameId = "";
+  let gameCheckpoints = [], gameSerial = 0, gameId = "", gameBranch = null;
   let replayData = null, replayFrames = [], replayIndex = 0, replayClock = null;
   const GAME_LENGTH_KEY = "lipfty21-game-lengths";
   function resetGameRecording() {
     gameCheckpoints = [];
+    gameBranch = null;
     gameId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${++gameSerial}`;
   }
   function recordSnapshot() {
@@ -1913,6 +1914,7 @@
   function exportGameData() {
     return {format:"Lipfty-game",schemaVersion:1,version:APP_CODE_VERSION,gameId,
       settings:{...settings},state:cloneState(state),checkpoints:gameCheckpoints,
+      ...(gameBranch?{branch:{...gameBranch}}:{}),
       clock:replayClock?{remainingMs:[...replayClock.remainingMs],activePlayer:replayClock.activePlayer}:{remainingMs:[...clockRemainingMs],activePlayer:clockActivePlayer}};
   }
   function encodeGame(data) {
@@ -1979,11 +1981,11 @@
   }
   function makeReplayFrames(data){
     const list=[...data.checkpoints.map(x=>x.state),data.state];
-    const frames=[{state:list[0],action:null,events:[]}];
+    const frames=[{state:list[0],action:null,events:[],snapshotIndex:0}];
     for(let i=1;i<list.length;i++){
       const a=list[i-1],b=list[i],action=describeAction(a,b);
       if(action)frames.push({state:b,action,events:[]});
-      const f=frames[frames.length-1]; f.state=b;
+      const f=frames[frames.length-1]; f.state=b; f.snapshotIndex=i;
       for(let p=0;p<2;p++)for(const kind of ["move","jump"]){
         if(!a.completedRequirements[p][kind]&&b.completedRequirements[p][kind])f.events.push(`${replayName(data,p)} earns ${kind} Key`);
         if(a.heldRequirements[p][kind]&&!b.heldRequirements[p][kind])f.events.push(`${replayName(data,p)} returns ${kind} Key`);
@@ -2033,6 +2035,7 @@
     for(const {action:a} of replayFrames)if(a)counts[a.actor][a.type]++;
     el("replay-summary").textContent=`v${data.version} · ${data.settings.version==="advanced"?"Advanced":"Standard"} · ${totalTurns(data.state)} turns · ${data.state.winner===null?"In progress":data.state.winner==="draw"?"Draw":replayName(data,data.state.winner)+" wins"}`;
     el("replay-counts").textContent=counts.map((c,p)=>`${replayName(data,p)}: ${data.state.turnCounts[p]} turns (${c.Place} Place, ${c.Move} Move, ${c.Jump} Jump)`).join("\n");
+    if(Number.isSafeInteger(data.branch?.turn)&&data.branch.turn>=0&&data.branch.turn<=totalTurns(data.state))el("replay-summary").textContent+=" · Continued from turn "+data.branch.turn;
     const list=el("replay-log");list.replaceChildren();
     for(let i=0;i<replayFrames.length;i++){
       const f=replayFrames[i],btn=document.createElement("button");btn.type="button";btn.className="replay-log-row";btn.textContent=actionLabel(data,f.action)+(f.events.length?" · "+f.events.join("; "):"");
@@ -2089,6 +2092,8 @@
     el("replay-slider").value=String(replayIndex);
     el("replay-first").disabled=el("replay-prev").disabled=replayIndex===0;
     el("replay-last").disabled=el("replay-next").disabled=replayIndex===replayFrames.length-1;
+    el("replay-play-from").disabled=s.winner!==null;
+    el("replay-play-from").title=s.winner!==null?"Select an earlier, unfinished turn":"Continue as a new game from this position";
     el("replay-position").textContent=`Turn ${totalTurns(s)} of ${totalTurns(data.state)}`;
     el("replay-threats").textContent=["black","white"].map(c=>`${replayColour(data,c)}: ${placementThreats(data,s,c).map(replayCoord).join(", ")||"none"}`).join(" · ");
     const list=el("replay-log");Array.from(list.children).forEach((btn,i)=>{
@@ -2104,7 +2109,7 @@
     statusEl.textContent=actionLabel(data,f.action)+(f.events.length?" · "+f.events.join("; "):"");
     el("board-note").textContent=`${data.settings.version==="advanced"?"Advanced":"Standard"} · Read-only replay · Green: destination · Dashed: source · Amber: jumped piece`;
     el("reserve-heading").textContent="Reserve colours";
-    reserveInfoEl.textContent="Recorded position. Exit Replay to return to your live game.";
+    reserveInfoEl.textContent="Recorded position. Play from here to try a different tactic, or Exit Replay to return to your live game.";
     for(const [c,button] of [["black",blackBtn],["white",whiteBtn]]){
       button.disabled=true;button.classList.toggle("reserve-button--required",s.winner===null&&!s.choosingColour&&s.assignedColour===c);
       button.classList.remove("reserve-button--opening-available");
@@ -2172,11 +2177,62 @@
     setReplayMode(false);el("turn-label").textContent="Current turn";
     render();renderClocks();processFlow();
   }
+  // Branch from the exact displayed decision, not merely its board layout.
+  // Keep the prefix (including colour choices and compulsory exchanges) so the
+  // new recording still replays from turn zero, without sharing mutable objects.
+  function prepareReplayBranch(data,frame){
+    requireGame(frame&&frame.state.winner===null,"select an unfinished turn");
+    const i=frame.snapshotIndex;
+    const raw=JSON.parse(encodeGame({state:frame.state,checkpoints:data.checkpoints.slice(0,i),
+      clock:i<data.checkpoints.length?data.checkpoints[i].clock:data.clock}));
+    const cfg=defaultSettings();
+    for(const k of Object.keys(cfg))if(data.settings[k]!==undefined&&typeof data.settings[k]===typeof cfg[k])cfg[k]=data.settings[k];
+    if(!["beginner","standard","expert"].includes(cfg.level))cfg.level="standard";
+    for(const k of ["clockMinutes","clockIncrement"])if(!Number.isFinite(cfg[k])||cfg[k]<0)cfg[k]=0;
+    if(![0,1,2,3].includes(cfg.computerDelay))cfg.computerDelay=2;
+    const s=raw.state;
+    requireGame(s.phase==="main"&&typeof s.choosingColour==="boolean"&&typeof s.swapDone==="boolean","missing playable decision");
+    requireGame([null,"black","white"].includes(s.assignedColour)&&
+      (s.selectedReserveIndex===null||Number.isInteger(s.selectedReserveIndex)&&s.selectedReserveIndex>=0&&s.selectedReserveIndex<64),"invalid handed piece");
+    requireGame(Array.isArray(s.qualified)&&s.qualified.length===2&&s.qualified.every(x=>typeof x==="boolean"),"missing qualification state");
+    requireGame(s.consequence===null||["neutral-move-place","move-handover","two-held-choice","two-held-force-second","two-held-move-second","two-held-move-last"].includes(s.consequence?.type),"unsupported exchange");
+    requireGame(s.pendingSwap===null||[0,1].includes(s.pendingSwap?.decider),"invalid opening decision");
+    const clock=raw.clock;
+    requireGame(!cfg.clockMinutes||clock&&Array.isArray(clock.remainingMs)&&clock.remainingMs.length===2&&clock.remainingMs.every(n=>Number.isFinite(n)&&n>=0)&&[null,0,1].includes(clock.activePlayer),"missing or invalid recorded clock");
+    const checkpoints=raw.checkpoints.map(x=>({state:cloneState(x.state),clock:x.clock}));
+    const selected=cloneState(s);
+    let highest=0;
+    for(const x of [...checkpoints.map(c=>c.state),selected]){
+      for(const piece of [...x.board,x.redeployPiece,x.consequence?.firstHeld?.piece,x.consequence?.secondHeld?.piece]){
+        if(piece&&Number.isSafeInteger(piece.id))highest=Math.max(highest,piece.id);
+      }
+    }
+    requireGame(highest<Number.MAX_SAFE_INTEGER-1,"piece ID limit");
+    return {settings:cfg,state:selected,checkpoints,clock:cfg.clockMinutes?clock:null,nextId:highest+1,
+      branch:{parentGameId:recordingId(data),turn:totalTurns(selected),version:data.version}};
+  }
+  function playFromReplay(confirmReplace=false){
+    if(!replayClock||!replayFrames[replayIndex]||replayFrames[replayIndex].state.winner!==null)return false;
+    let branch;
+    try{branch=prepareReplayBranch(replayData,replayFrames[replayIndex]);}
+    catch(e){el("replay-message").textContent="Cannot continue this recording: "+e.message;return false;}
+    if(confirmReplace&&gameIsInProgress()&&!confirm("Replace the current live game with this new branch? Export the current game first if you want to keep it."))return false;
+    clearOpeningDecisionNotice();clearTimeout(timer);
+    resultRecorded=false;recordedResult=null;history=[];
+    resetGameRecording();
+    settings=branch.settings;state=branch.state;nextPieceId=branch.nextId;
+    gameCheckpoints=branch.checkpoints;gameBranch=branch.branch;
+    replayClock=null;setReplayMode(false);el("turn-label").textContent="Current turn";
+    clearSelection();applyColours();restoreClock(branch.clock);
+    gameCheckpoints.push(recordSnapshot());
+    render();renderClocks();processFlow();
+    return true;
+  }
   function downloadRecording(){
     if(!replayData)return;
     const blob=new Blob([encodeGame(replayData)],{type:"application/json"});
     const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;
-    a.download=`Lipfty-${replayData.settings.version==="advanced"?"Advanced":"Standard"}-${totalTurns(replayData.state)}-turns-${new Date().toISOString().replace(/[:.]/g,"-")}.json`;
+    a.download=`Lipfty-${replayData.settings.version==="advanced"?"Advanced":"Standard"}-${totalTurns(replayData.state)}-turns-${Number.isSafeInteger(replayData.branch?.turn)?"from-"+replayData.branch.turn+"-":""}${new Date().toISOString().replace(/[:.]/g,"-")}.json`;
     document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   async function importGameRecording(file){
@@ -2187,7 +2243,7 @@
       const data=validateRecording(JSON.parse((await file.text()).replace(/^\uFEFF/,"")));
       if(replayClock!==session)return;
       showReplay(data);
-      el("replay-message").textContent=addGameLength(data)?"Imported for replay only. Your live game is unchanged.":"Imported; comparison statistics could not be saved.";
+      el("replay-message").textContent=addGameLength(data)?"Imported. Select a turn to replay or Play from here. Your live game is unchanged.":"Imported; comparison statistics could not be saved.";
       renderGameLengths();
     }catch(e){if(replayClock===session)el("replay-message").textContent=e.message;}
   }
@@ -2212,6 +2268,7 @@
   el("replay-last").addEventListener("click",()=>seekReplay(replayFrames.length-1));
   el("replay-current").addEventListener("click",()=>{try{showReplay(JSON.parse(encodeGame(exportGameData())));el("replay-message").textContent="Current game";}catch(e){el("replay-message").textContent=e.message;}});
   el("replay-download").addEventListener("click",downloadRecording);
+  el("replay-play-from").addEventListener("click",()=>playFromReplay(true));
   el("replay-import").addEventListener("change",e=>{importGameRecording(e.target.files[0]);e.target.value="";});
   el("replay-prev").addEventListener("click",()=>seekReplay(replayIndex-1));
   el("replay-next").addEventListener("click",()=>seekReplay(replayIndex+1));
