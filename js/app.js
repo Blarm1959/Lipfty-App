@@ -4,7 +4,7 @@
   // This is the version of the JavaScript actually running in this tab.
   // Build-info can update while an old tab stays open, so never use that
   // separate file as evidence that the currently executing code is new.
-  const APP_CODE_VERSION = "21.0.1";
+  const APP_CODE_VERSION = "21.0.2";
   function isNewerPublishedVersion(published) {
     if (typeof published !== "string" || !/^\d+\.\d+\.\d+$/.test(published)) return false;
     const currentParts = APP_CODE_VERSION.split(".").map(Number);
@@ -282,6 +282,10 @@
     do { snap = history.pop(); } while (isComputer(undoActor(snap.state)));
 
     state = snap.state;
+    // Selection is a transient input gesture, not part of the board position.
+    // Re-selecting the restored source used to toggle it OFF, so a retry of
+    // a Jump could silently become a Place. Start every Undo unselected.
+    clearSelection();
     restoreClock(snap.clock);
     render(); processFlow();
   }
@@ -939,6 +943,17 @@
     placePiece(index);
   }
 
+  // Bind a displayed Move/Jump target to its actual action. A stale target
+  // click must never fall through to ordinary Place after selection changes.
+  function handleRenderedDestination(to, from, kind, pieceId) {
+    if (state.pendingSwap || state.winner !== null || state.choosingColour ||
+        isComputer(state.currentPlayer) || state.selectedBoardIndex !== from ||
+        state.board[from]?.id !== pieceId) return;
+    const matches = kind === "jump" ? state.legalJumps.has(to)
+      : state.legalMoves.has(to) && !state.legalJumps.has(to);
+    if (matches) moveOrJump(to);
+  }
+
   function chooseExactReserve(displayIndex) {
     if (!state.choosingColour || state.winner !== null || isComputer(state.colourChooser)) return;
     if (CORNERS.includes(displayIndex)) return;
@@ -1435,6 +1450,10 @@
       if (state.choosingColour) return `${playerName(state.colourChooser)}: choose the colour ${playerName(state.currentPlayer)} must place as an Opening Four piece.`;
       return `${playerName(state.currentPlayer)}: place the ${colourName(state.assignedColour)} Opening Four piece on any empty 6×6 corner.`;
     }
+    if (!state.choosingColour && state.selectedBoardIndex !== null && !isComputer(state.currentPlayer)) {
+      const targets = [state.legalMoves.size ? "Move" : null, state.legalJumps.size ? "Jump" : null].filter(Boolean).join(" or ");
+      return `${playerName(state.currentPlayer)}: ${colourName(state.assignedColour)} piece selected. Choose a labelled ${targets} destination, or click the selected piece again to cancel.`;
+    }
     const c=state.consequence;
     if(c?.type==="neutral-move-place") {
       if(state.choosingColour)
@@ -1553,8 +1572,13 @@
           btn.setAttribute("aria-label", `Place ${colourName(state.assignedColour)} Opening Four piece here`);
         }
         if (state.selectedBoardIndex===index) btn.classList.add("selected");
-        if (state.legalMoves.has(index)) btn.classList.add("move-target");
-        if (state.legalJumps.has(index)) btn.classList.add("jump-target");
+        const targetKind = state.legalJumps.has(index) ? "jump" : state.legalMoves.has(index) ? "move" : null;
+        if (targetKind) {
+          btn.classList.add(targetKind+"-target");
+          const action = targetKind === "jump" ? "Jump" : "Move";
+          btn.title = action+" selected piece here";
+          btn.setAttribute("aria-label",btn.title);
+        }
         if (state.winner === null && !state.pendingSwap && state.phase==="main" && !state.choosingColour && state.selectedBoardIndex === null && !state.board[index] && (state.selectedReserveIndex!==null || state.redeployPiece) &&
             legalEmptySquares().includes(index)) btn.classList.add("place-target");
         const p=state.board[index];
@@ -1585,6 +1609,9 @@
         if (state.winner===null && state.pendingSwap?.firstNormalIndex===index && !isComputer(state.pendingSwap.decider)) {
           btn.setAttribute("aria-label", "Take position — keep the first ordinary piece here");
           btn.addEventListener("click",()=>resolveSwap(true));
+        } else if (targetKind) {
+          const from=state.selectedBoardIndex, pieceId=state.board[from]?.id;
+          btn.addEventListener("click",()=>handleRenderedDestination(index,from,targetKind,pieceId));
         } else btn.addEventListener("click",()=>handleInner(index));
       }
       boardEl.appendChild(btn);

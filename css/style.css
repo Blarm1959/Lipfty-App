@@ -31,8 +31,17 @@ html.animations-off .winner{animation:none}
 .reserve-button{background:var(--surface-soft)}
 .reserve-button.reserve-button--required:disabled{border-width:1px;background:#eaf2fa;box-shadow:0 0 0 3px rgba(36,91,150,.15)}
 .cell.play-cell{border-color:#d7d7d7}
-.place-target::after,.move-target::after{width:22%;background:#7fa8cf;opacity:.75}
-.jump-target::after{width:32%;background:#245b96;opacity:.75;box-shadow:0 0 0 6px rgba(36,91,150,.16)}
+/* Place remains a small blue dot. Explicit labelled targets prevent
+   a selected board action being mistaken for a reserve placement. */
+.place-target::after{width:22%;background:#7fa8cf;opacity:.75}
+.cell.move-target::after,.cell.jump-target::after{
+  display:grid;place-items:center;box-sizing:border-box;
+  width:min(88%,3.3rem);aspect-ratio:auto;padding:.3em .1em;
+  font-size:clamp(8px,1.2vw,13px);font-weight:800;line-height:1.15;
+  border-radius:5px;opacity:1;box-shadow:none;pointer-events:none;
+}
+.cell.move-target::after{content:"Move";color:#173e68;background:#e2effb;border:1px solid #245b96}
+.cell.jump-target::after{content:"Jump";color:#fff;background:#a4510b;border:1px solid #783b08}
 .opening-corner-target{box-shadow:none}
 .opening-corner-target::after{display:block;width:22%;background:#7fa8cf;opacity:.75}
 .corner-stack{overflow:visible}
