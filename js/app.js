@@ -4,7 +4,7 @@
   // This is the version of the JavaScript actually running in this tab.
   // Build-info can update while an old tab stays open, so never use that
   // separate file as evidence that the currently executing code is new.
-  const APP_CODE_VERSION = "20.0.9";
+  const APP_CODE_VERSION = "21.0.1";
   function isNewerPublishedVersion(published) {
     if (typeof published !== "string" || !/^\d+\.\d+\.\d+$/.test(published)) return false;
     const currentParts = APP_CODE_VERSION.split(".").map(Number);
@@ -16,9 +16,10 @@
   }
   const R = window.LipftyRules;
   const CORNERS = [0, 7, 56, 63];
-  // Opposite diagonals of the outside 8x8 board. Matching coloured specials
-  // must finish diagonally opposite, whatever action each colour qualifies for.
-  const OPPOSITE_CORNER = { 0: 63, 7: 56, 56: 7, 63: 0 };
+  // Player 1 faces the board from the bottom; Player 2 from the top.
+  // Right-hand Move and left-hand Jump corners are relative to each player.
+  const KEY_CORNERS = [{move:63,jump:56},{move:0,jump:7}];
+  function keyCorner(player,kind) { return KEY_CORNERS[player]?.[kind] ?? null; }
   const ANCHORS = [...R.ANCHOR_SQUARES];
   const EDGE_DEFS = [
     { name: "top", cells: [1,2,3,4,5,6], corners: [0,1] },
@@ -161,15 +162,15 @@
   function freshState(starter = chooseStarter()) {
     const reserve = freshReserve();
     // v18.0.12 experimental opening: every inner square starts empty.
-    // The four shaped outside specials remain available for qualification and Final Four.
+    // The four Keys are held separately and never enter the playing area.
     const board=Array(36).fill(null);
-    // Each player holds one special of each colour. Corners start empty.
+    // Each player holds one Key of each colour. Corners start empty.
     const red=CORNERS.filter(i=>reserve.locked[i]==="black");
     const blue=CORNERS.filter(i=>reserve.locked[i]==="white");
     if(red.length!==2||blue.length!==2)throw Error("Invalid four-special setup");
     const heldRequirements=[0,1].map(()=>spacedMode() ? ({
       // Before the first non-placement action, the colours have no assigned task.
-      // Both players have one special of each colour; the first action fixes
+      // Both players have one Key of each colour; the first action fixes
       // which special qualifies for Move and which for Jump for both players.
       move:{colour:"black",source:red.pop()},
       jump:{colour:"white",source:blue.pop()}
@@ -289,7 +290,6 @@
     return state.reserve.active.map((colour,i) => colour && i !== exclude && !CORNERS.includes(i) ? i : null).filter(i => i !== null);
   }
   function activeReserveIndices(colour = null, exclude = null) {
-    if (state.finalFourPhase) return CORNERS.filter(i=>state.reserve.locked[i] && (!colour || state.reserve.locked[i]===colour));
     return ordinaryReserveIndices(exclude).filter(i => !colour || state.reserve.active[i] === colour);
   }
 
@@ -300,7 +300,7 @@
 
   function blockedAnchors() { return []; }
 
-  // Both live versions use shared qualification colours and neutral Moves.
+  // Both live versions use shared Key colours and neutral Moves.
   function spacedMode() { return settings.version === "spaced" || settings.version === "advanced"; }
   function advancedMode() { return settings.version === "advanced"; }
   // Genuinely spaced axis-aligned squares: four equal-colour vertices,
@@ -357,8 +357,8 @@
     if(state.pendingReturnExtra)due.push(state.pendingReturnExtra);
     for(const {player,kind} of due){
       const held=state.heldRequirements[player]?.[kind];
-      if(!held || !putHeldCorner(player,firstEmptyCorner(held.colour),kind))
-        throw Error("No diagonally compatible outside corner for earned special");
+      if(!held || !putHeldCorner(player,keyCorner(player,kind),kind))
+        throw Error("Designated Key Corner unavailable");
     }
     state.pendingReturnPlayer=null;
     state.pendingReturnKind=null;
@@ -467,36 +467,9 @@
     return true;
   }
 
-  function firstEmptyCorner(colour = null) {
-    // First return fixes the diagonal pair for its colour. A second return
-    // of that colour must use the opposite corner, even if other corners
-    // happen to be empty. For the other colour, reserve an empty diagonal.
-    if(colour){
-      const matching=CORNERS.filter(index => state.reserve.locked[index]===colour);
-      if(matching.length>1)return null;
-      if(matching.length===1){
-        const opposite=OPPOSITE_CORNER[matching[0]];
-        return state.reserve.locked[opposite] ? null : opposite;
-      }
-      return CORNERS.find(index => !state.reserve.locked[index] &&
-        !state.reserve.locked[OPPOSITE_CORNER[index]]) ?? null;
-    }
-    return CORNERS.find(index => !state.reserve.locked[index]) ?? null;
-  }
-
   function putHeldCorner(player,index,kind=state.pendingReturnKind) {
     const held=state.heldRequirements[player]?.[kind];
-    if(!held||!CORNERS.includes(index)||state.reserve.locked[index])return false;
-    const matching=CORNERS.filter(i => state.reserve.locked[i]===held.colour);
-    if(matching.length>1)return false;
-    if(matching.length===1){
-      // Its matching special determines the only permitted corner.
-      if(OPPOSITE_CORNER[index]!==matching[0])return false;
-    } else if(state.reserve.locked[OPPOSITE_CORNER[index]]) {
-      // The first piece of a colour must not occupy the opposite corner
-      // of a different colour (that corner is reserved for its partner).
-      return false;
-    }
+    if(!held || index!==keyCorner(player,kind) || state.reserve.locked[index]) return false;
     state.reserve.locked[index]=held.colour;
     state.heldRequirements[player][kind]=null;
     return true;
@@ -575,17 +548,16 @@
   }
 
   function consumeReserve(index) {
-    const colour = CORNERS.includes(index) && state.finalFourPhase ? state.reserve.locked[index] : state.reserve.active[index];
-    if (!colour || (CORNERS.includes(index) && !state.finalFourPhase)) return null;
-    const piece = { id: nextPieceId++, colour, pinned: CORNERS.includes(index), special: CORNERS.includes(index), anchor: false };
-    if (CORNERS.includes(index)) state.reserve.locked[index]=null;
-    else state.reserve.active[index]=null;
+    if (CORNERS.includes(index)) return null; // Keys are never playable reserves.
+    const colour = state.reserve.active[index];
+    if (!colour) return null;
+    const piece = { id: nextPieceId++, colour, pinned:false, special:false, anchor:false };
+    state.reserve.active[index]=null;
     updateEdgeReleases();
     return piece;
   }
 
   function availableChoiceColours() {
-    if (state.finalFourPhase) return ["black","white"].filter(c=>activeReserveIndices(c).length);
     if (state.phase === "opening") return ["black","white"].filter(c => state.openingRemaining[c] > 0);
     const exclude = state.consequence?.type === "move-handover" ? state.consequence.heldIndex : null;
     return ["black","white"].filter(c => activeReserveIndices(c, exclude).length > 0);
@@ -636,12 +608,21 @@
   }
 
   function nextNormalTurn(current, chooser, protectedId = null) {
-    // Both human and computer return the held special automatically after
-    // the Move/Jump's two compulsory placements. The first compatible corner
-    // is deterministic; same-colour specials occupy opposite diagonals.
+    // Return earned Keys after the compulsory continuation, as before.
+    // Each player has a fixed Move corner and Jump corner.
     settleEarnedCornerOnGameEnd();
     // v19: keep Move/Jump legal while any ordinary reserves remain.
-    if(ordinaryReserveIndices().length===0 && finishQualificationForfeit())return;
+    if(ordinaryReserveIndices().length===0) {
+      if (!finishQualificationForfeit()) {
+        state.consequence=null;
+        state.redeployPiece=null;
+        state.selectedReserveIndex=null;
+        state.assignedColour=null;
+        clearSelection();
+        finishDraw();
+      }
+      return;
+    }
     state.phase = "main";
     state.currentPlayer = current;
     state.colourChooser = chooser;
@@ -652,13 +633,6 @@
     state.consequence = null;
     state.redeployPiece = null;
     clearSelection();
-    if (reserveTotal() === 0) {
-      if (!state.finalFourPhase) {
-        state.finalFourPhase=true;
-        state.colourChooser=current; // Final Four are selected by the player placing them.
-      }
-      if (!CORNERS.some(i=>state.reserve.locked[i])) finishDraw();
-    }
     render(); processFlow();
   }
 
@@ -767,7 +741,7 @@
   function placePiece(index) {
     if (state.winner !== null || state.choosingColour || state.board[index]) return;
     if(forbiddenPatternAction({type:'place',to:index})) {
-      state.boardSelectionNotice='Illegal: you must return both specials before completing a winning pattern.';
+      state.boardSelectionNotice='Illegal: you must return both Keys before completing a winning pattern.';
       render(); return;
     }
     checkpoint();
@@ -863,7 +837,7 @@
       clearSelection();
       state.boardSelectionNotice = piece.colour !== state.assignedColour
         ? `Choose a ${colourName(state.assignedColour)} piece on the inner board, or Place the handed piece.`
-        : piece.pinned ? "Final Four pieces are fixed and cannot Move or Jump."
+        : piece.pinned ? "Pinned pieces cannot Move or Jump."
         : piece.id === state.protectedPieceId
         ? `That ${colourName(piece.colour)} piece is protected for this turn after the previous Move or Jump. Choose another highlighted piece or Place.`
         : "This piece has no legal Move or Jump destination. Choose another highlighted piece or Place.";
@@ -885,7 +859,7 @@
     const isJump = !!jump;
     if (!state.legalMoves.has(to) && !isJump) return;
     if(forbiddenPatternAction({type:isJump?'jump':'move',from,to,over:jump?.over})) {
-      state.boardSelectionNotice='Illegal: both specials must return before completing a winning pattern.';
+      state.boardSelectionNotice='Illegal: both Keys must return before completing a winning pattern.';
       render(); return;
     }
     checkpoint();
@@ -967,7 +941,8 @@
 
   function chooseExactReserve(displayIndex) {
     if (!state.choosingColour || state.winner !== null || isComputer(state.colourChooser)) return;
-    const colour = state.finalFourPhase ? state.reserve.locked[displayIndex] : state.reserve.active[displayIndex];
+    if (CORNERS.includes(displayIndex)) return;
+    const colour = state.reserve.active[displayIndex];
     if (!colour) return;
     chooseColour(colour, displayIndex);
   }
@@ -1284,7 +1259,6 @@
     // The mover chooses the extra reserve FOR their opponent, who may Place
     // or Move while both players hold one piece.
     const selfPlacement = false;
-    const exclude = state.consequence?.type === "move-handover" ? state.consequence.heldIndex : null;
 
     if (settings.level === "standard") {
       const chosenColour = chooseBestByScore(colours, colour => {
@@ -1296,25 +1270,10 @@
     }
 
     // Expert uses the actual colour recipient and possible Move/Jump actions.
-    // In Final Four the physical corner (and its pinned colour) still matters.
-    if (settings.level === "expert" && !state.finalFourPhase) {
+    if (settings.level === "expert") {
       const chosen = expertChooseHandedColour(colours,selfPlacement);
       if (chosen) chooseColour(chosen);
-      return;
     }
-
-    // In Final Four choose among the remaining physical corner pieces.
-    const candidates = [];
-    for (const colour of colours) {
-      for (const index of activeReserveIndices(colour, exclude)) candidates.push({ colour, index });
-    }
-    const chosen = chooseBestByScore(candidates, option => {
-      const inactive = blockedAnchorsAfterReserveRemoval(option.index);
-      const wins = countImmediatePlacementWins(state.board, option.colour, inactive);
-      const progress = patternProgress(state.board, option.colour, inactive);
-      return (state.qualified[state.currentPlayer] ? wins * 1000 : 0) + progress;
-    }, selfPlacement);
-    if (chosen) chooseColour(chosen.colour, chosen.index);
   }
 
   function computerPlay() {
@@ -1496,12 +1455,11 @@
       return `${playerName(c.second)}: MUST PLACE your held ${colourName(c.secondHeld.colour)} after ${playerName(c.first)}'s Move. ${playerName(c.first)} must then Place.`;
     if(c?.type==="two-held-move-last")
       return `${playerName(c.first)}: MUST PLACE your held ${colourName(c.firstHeld.colour)}. ${playerName(c.second)} then chooses the next piece for you.`;
-    if (state.choosingColour && state.finalFourPhase) return `${playerName(state.currentPlayer)}: choose a Final Four corner piece to place. No Move or Jump.`;
     if (state.choosingColour) return ordinaryReserveIndices(state.consequence?.heldIndex).length
       ? !state.swapDone && state.heldCorners.every(piece=>piece===null)
         ? spacedMode()
-          ? `${playerName(state.colourChooser)}: choose the first colour for ${playerName(state.firstPlacer)}. Both players hold two unassigned colour specials.`
-          : `${playerName(state.colourChooser)}: choose the first colour for ${playerName(state.firstPlacer)}. Both players already hold one Red Jump and one Blue Move special.`
+          ? `${playerName(state.colourChooser)}: choose the first colour for ${playerName(state.firstPlacer)}. Both players hold two unassigned Keys.`
+          : `${playerName(state.colourChooser)}: choose the first colour for ${playerName(state.firstPlacer)}. Both players already hold one Red Jump and one Blue Move Key.`
         : `${playerName(state.colourChooser)}: choose a reserve piece/colour for ${playerName(state.currentPlayer)}.`
       : "No ordinary reserve piece remains.";
     if (state.redeployPiece) return `${playerName(state.currentPlayer)}: place the jumped ${colourName(state.redeployPiece.colour)} piece on any empty square.`;
@@ -1531,18 +1489,20 @@
         if (state.phase === "opening") btn.classList.add("reserve-cell--setup");
         const slot=CORNERS.indexOf(d), active=state.reserve.active[d], locked=state.reserve.locked[d];
         if (slot >= 0) {
-          const special=state.reserve.locked[d];
-          if(special){
-            const piece=renderPiece(special,true,!state.finalFourPhase);
-            btn.appendChild(piece);
-            const enabled=state.finalFourPhase && state.winner===null;
-            if(enabled && state.choosingColour && !isComputer(state.colourChooser)){
-              btn.classList.add("selectable");piece.classList.add("piece--available-reserve");
-              btn.addEventListener("click",()=>chooseExactReserve(d));
-            }
-            if(enabled && !state.choosingColour && state.selectedReserveIndex===d)piece.classList.add("piece--active-reserve");
-            btn.setAttribute("aria-label",`${colourName(special)} outside corner${enabled?" available for Final Four":" — waiting for endgame"}`);
-          } else btn.setAttribute("aria-label", "Outside corner empty");
+          const player=d<8?1:0;
+          const kind=d===keyCorner(player,"move")?"move":"jump";
+          const action=kind==="move"?"Move":"Jump";
+          const colour=state.reserve.locked[d];
+          const title=`${playerName(player)} — ${action} Key (${kind==="move"?"right":"left"}-hand corner): ${colour?colourName(colour)+" returned":"not returned"}`;
+          btn.classList.add("key-corner");
+          btn.setAttribute("aria-label",title);
+          btn.title=title;
+          btn.disabled=true;
+          if(colour) btn.appendChild(renderPiece(colour,true));
+          const label=document.createElement("span");
+          label.className="key-corner-label";
+          label.textContent=action;
+          btn.appendChild(label);
           boardEl.appendChild(btn);continue;
         }
         const openingTop = state.phase === "opening" ? state.openingReserve[d] : null;
@@ -1582,7 +1542,7 @@
           }
         } else if (locked) {
           btn.appendChild(renderPiece(locked,true,true));
-          btn.title="Returned special — reserved until Final Four";
+          btn.title="Returned Key — not playable";
         } else btn.classList.add("empty-reserve");
         if (slot>=0 && state.releasedCorners[slot]) btn.classList.add("released-corner");
       } else {
@@ -1680,8 +1640,8 @@
         const colour=held[kind]?.colour || state.sharedQualificationColours?.[kind] ||
           (kind==="move"?"white":"black");
         const label=spacedMode() && !state.sharedQualificationColours
-          ? `${colourName(colour)} special (task not set yet)`
-          : `${colourName(colour)} ${kind==="move"?"Move":"Jump"}`;
+          ? `${colourName(colour)} Key (action not set yet)`
+          : `${colourName(colour)} ${kind==="move"?"Move":"Jump"} Key`;
         const token=el("qualification-"+kind+"-piece-"+player);
         const returned=flags[kind]&&!held[kind];
         token.className="piece piece--special qualification-token piece--"+colour+
@@ -1692,12 +1652,12 @@
       }
       const mapping=state.sharedQualificationColours;
       const desc=spacedMode() && !mapping
-        ? "First Move/Jump will set both qualifying colours"
+        ? "First Move/Jump will set both Key colours"
         : [
-          colourName(mapping?.move || "white")+" Move "+(flags.move?(held.move?"earned, return pending":"✓"):"needed"),
-          colourName(mapping?.jump || "black")+" Jump "+(flags.jump?(held.jump?"earned, return pending":"✓"):"needed")
+          colourName(mapping?.move || "white")+" Move Key "+(flags.move?(held.move?"earned, return pending":"✓"):"needed"),
+          colourName(mapping?.jump || "black")+" Jump Key "+(flags.jump?(held.jump?"earned, return pending":"✓"):"needed")
         ].join(" · ");
-      el("qualification-status-"+player).textContent=desc+(state.qualified[player]?" — ready to win":"");
+      el("qualification-status-"+player).textContent=desc+(bothSpecialsReturned(player)?" — Unlocked":"");
     }
   }
 
@@ -1706,9 +1666,9 @@
     renderQualificationPanel();
     el("qualification-help").textContent = spacedMode()
       ? state.sharedQualificationColours
-        ? `${colourName(state.sharedQualificationColours.move)} Move + ${colourName(state.sharedQualificationColours.jump)} Jump earn specials. Other Moves/Jumps remain legal. Return both specials to win.`
-        : "Each player holds one special of each colour. The first Move or Jump fixes the qualification colours for both players. Return both specials to win."
-      : "Complete both a Move and a Jump, returning both specials, before making a winning pattern.";
+        ? `${colourName(state.sharedQualificationColours.move)} Move + ${colourName(state.sharedQualificationColours.jump)} Jump earn Keys. Other Moves/Jumps remain legal. Move Key right, Jump Key left. Return both Keys to unlock victory.`
+        : "Each player holds one Key of each colour. The first Move or Jump fixes the Key colours for both players. Move Key right, Jump Key left."
+      : "Complete both a Move and a Jump, returning both Keys, before making a winning pattern.";
     renderOrdinaryHeldPieces();
     currentEl.textContent = state.winner===null ? playerName(decisionActor()) : "Game over";
     statusEl.textContent = statusText() + (state.lastReleaseMessage ? ` ${state.lastReleaseMessage}.` : "");
@@ -1718,15 +1678,15 @@
       : spacedMode() ? "Standard · Spaced Squares" : "Legacy";
     el("quick-rules-title").textContent = `Lipfty · ${versionTitle}`;
     el("board-note").textContent = advancedMode()
-      ? "Advanced: spaced squares or spaced 45° diamonds can win after both specials return. No lines or tight shapes."
-      : "Standard: spaced squares only (side 2–5) after both specials return. No lines, diamonds or tight squares.";
+      ? "Advanced: spaced squares or spaced 45° diamonds can win after both Keys return. No lines or tight shapes."
+      : "Standard: spaced squares only (side 2–5) after both Keys return. No lines, diamonds or tight squares.";
     el("quick-win-rule").innerHTML = advancedMode()
-      ? "<strong>Win:</strong> Return both earned specials, then make a spaced square (side 2–5) or a spaced 45° diamond (radius 2). No lines, tight shapes or other patterns. Qualifying patterns are illegal before both returns."
+      ? "<strong>Win:</strong> Return both earned Keys, then make a spaced square (side 2–5) or a spaced 45° diamond (radius 2). No lines, tight shapes or other patterns. Qualifying patterns are illegal before both returns."
       : spacedMode()
-      ? "<strong>Win:</strong> Return both earned specials, then make a spaced square (side 2–5). No lines, tight squares or diamonds. Qualifying patterns are illegal before both returns."
+      ? "<strong>Win:</strong> Return both earned Keys, then make a spaced square (side 2–5). No lines, tight squares or diamonds. Qualifying patterns are illegal before both returns."
       : settings.version === "medium"
-      ? "<strong>Win:</strong> Return both earned specials, then make four in a line or a tight 2×2 square. Forming four earlier is illegal."
-      : "<strong>Win:</strong> Return both earned specials, then make four in a line. Forming four earlier is illegal.";
+      ? "<strong>Win:</strong> Return both earned Keys, then make four in a line or a tight 2×2 square. Forming four earlier is illegal."
+      : "<strong>Win:</strong> Return both earned Keys, then make four in a line. Forming four earlier is illegal.";
     blackBtn.querySelector("strong").textContent=colourName("black");
     whiteBtn.querySelector("strong").textContent=colourName("white");
     const excludeHeld = state.consequence?.type === "move-handover" ? state.consequence.heldIndex : null;
@@ -1769,10 +1729,10 @@
 
     reserveInfoEl.textContent = state.pendingSwap
       ? spacedMode()
-        ? "Accept the first placement or Take position. Each player retains one special of each colour; the first Move/Jump fixes their qualification roles."
-        : "Accept the first placement or Take position. Both players retain their Red Jump and Blue Move specials."
+        ? "Accept the first placement or Take position. Each player retains one Key of each colour; the first Move/Jump assigns their Key roles."
+        : "Accept the first placement or Take position. Both players retain their Red Jump and Blue Move Keys."
       : state.phase === "opening"
-      ? "Two same-colour special pieces at each outside corner. The chosen top piece flashes; dots mark where it can be placed."
+      ? "Two same-colour pieces at each outside corner. The chosen top piece flashes; dots mark where it can be placed."
       : state.winner === null && state.consequence?.type === "two-held-choice"
       ? currentBoardActions().includes("Move")
         ? "Both players hold a piece. You may Place or Move (not Jump). The next piece chooser depends on your decision."
@@ -1780,10 +1740,9 @@
       : state.winner === null && state.consequence?.type?.startsWith("two-held-")
       ? "Must Place the highlighted held piece. See both players' held pieces below."
       : state.redeployPiece ? `Place the jumped ${colourName(state.redeployPiece.colour)} piece on a dotted square.`
-      : state.finalFourPhase ? "Final Four: choose a shaped corner piece and place it. No Move or Jump."
       : spacedMode()
-        ? "First Move/Jump sets both qualifying colours. Both specials must return to win. Normal Moves are reserve-neutral; Jumps retain the two-held exchange."
-        : "Complete a Move AND a Jump before you can win. Each earned special returns after its compulsory placements. The top message shows the currently legal actions.";
+        ? "First Move/Jump sets both Key colours. Both Keys must return to win. Normal Moves are reserve-neutral; Jumps retain the two-held exchange."
+        : "Complete a Move AND a Jump before you can win. Each earned Key returns after its compulsory placements. The top message shows the currently legal actions.";
 
     swapBox.hidden = !state.pendingSwap || isComputer(state.pendingSwap?.decider);
     // The obsolete v19 piece-order chooser is retained in hidden markup for

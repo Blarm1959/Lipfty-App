@@ -85,3 +85,13 @@
     grid-row:1;
   }
 }
+
+/* Fixed, non-playable Key Corners. Keep full colour visible after return. */
+.cell.key-corner { cursor:default; opacity:1; }
+.cell.key-corner .piece { width:55%; align-self:start; margin-top:8%; }
+.key-corner-label {
+  position:absolute; bottom:2px; left:0; right:0;
+  font-size:clamp(8px,1.3vw,12px); font-weight:750; line-height:1;
+  color:#243c53; text-align:center; pointer-events:none;
+}
+.cell.key-corner:not(:has(.piece)) .key-corner-label { bottom:auto; }
