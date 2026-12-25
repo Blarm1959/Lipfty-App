@@ -4,7 +4,7 @@
   // This is the version of the JavaScript actually running in this tab.
   // Build-info can update while an old tab stays open, so never use that
   // separate file as evidence that the currently executing code is new.
-  const APP_CODE_VERSION = "21.0.3";
+  const APP_CODE_VERSION = "21.0.4";
   function isNewerPublishedVersion(published) {
     if (typeof published !== "string" || !/^\d+\.\d+\.\d+$/.test(published)) return false;
     const currentParts = APP_CODE_VERSION.split(".").map(Number);
@@ -2022,9 +2022,30 @@
     const list=el("replay-log");list.replaceChildren();
     for(let i=0;i<replayFrames.length;i++){
       const f=replayFrames[i],btn=document.createElement("button");btn.type="button";btn.className="replay-log-row";btn.textContent=actionLabel(data,f.action)+(f.events.length?" · "+f.events.join("; "):"");
-      btn.addEventListener("click",()=>{replayIndex=i;renderReplayFrame();});list.appendChild(btn);
+      btn.addEventListener("click",()=>seekReplay(i));
+      // Keyboard/accessibility focus on a move is itself a replay selection.
+      btn.addEventListener("focus",()=>{if(replayIndex!==i)seekReplay(i);});
+      list.appendChild(btn);
     }
     renderReplayFrame();renderGameLengths();
+  }
+  function seekReplay(index,focusRow=false){
+    if(!replayFrames.length||!Number.isFinite(index))return;
+    replayIndex=Math.max(0,Math.min(replayFrames.length-1,Math.trunc(index)));
+    renderReplayFrame();
+    if(focusRow)el("replay-log").children[replayIndex]?.focus?.({preventScroll:true});
+  }
+  function handleReplayKey(event){
+    if(!replayFrames.length||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+    const target=event.target;
+    // Leave the file picker and any editable controls to the browser.
+    if(target?.isContentEditable||["TEXTAREA","SELECT"].includes(target?.tagName)||
+      (target?.tagName==="INPUT"&&target.type!=="range"))return;
+    const delta=event.key==="ArrowUp"||event.key==="ArrowLeft"?-1:
+      event.key==="ArrowDown"||event.key==="ArrowRight"?1:0;
+    if(!delta)return;
+    event.preventDefault();
+    seekReplay(replayIndex+delta,target?.type!=="range");
   }
   function renderReplayFrame(){
     const f=replayFrames[replayIndex],s=f.state,data=replayData,board=el("replay-board");
@@ -2041,7 +2062,19 @@
     el("replay-position").textContent=`Turn ${totalTurns(s)} of ${totalTurns(data.state)} · ${actionLabel(data,f.action)}`;
     el("replay-keys").textContent=[0,1].map(p=>`${replayName(data,p)} (${s.turnCounts[p]}): `+["move","jump"].map(k=>`${k==="move"?"Move":"Jump"} ${!s.heldRequirements[p][k]?"returned":s.completedRequirements[p][k]?"earned, pending":"needed"}`).join(" · ")).join("\n");
     el("replay-threats").textContent=["black","white"].map(c=>`${replayColour(data,c)}: ${placementThreats(data,s,c).map(replayCoord).join(", ")||"none"}`).join(" · ");
-    const list=el("replay-log");Array.from(list.children).forEach((btn,i)=>{btn.classList.toggle("replay-log-active",i===replayIndex);btn.setAttribute("aria-current",i===replayIndex?"step":"false");});
+    const list=el("replay-log");Array.from(list.children).forEach((btn,i)=>{
+      const active=i===replayIndex;btn.classList.toggle("replay-log-active",active);
+      btn.setAttribute("aria-current",active?"step":"false");btn.tabIndex=active?0:-1;
+    });
+    scrollReplayRow();
+  }
+  function scrollReplayRow(){
+    // Scroll only the move list, never the review board or the whole page.
+    const list=el("replay-log"),active=list.children[replayIndex],outer=list.getBoundingClientRect?.(),row=active?.getBoundingClientRect?.();
+    if(outer&&row&&list.clientHeight>0){
+      if(row.top<outer.top)list.scrollTop-=outer.top-row.top;
+      else if(row.bottom>outer.bottom)list.scrollTop+=row.bottom-outer.bottom;
+    }
   }
   function openGameReview(){
     // Pause the live game while reviewing, without replacing its state.
@@ -2051,6 +2084,7 @@
     el("replay-message").textContent="";
     try{showReplay(JSON.parse(encodeGame(exportGameData())));}catch(e){el("replay-message").textContent=e.message;}
     el("game-review-dialog").showModal();
+    scrollReplayRow();
   }
   function closeGameReview(){
     if(!replayClock)return;
@@ -2091,12 +2125,13 @@
   el("game-review-button").addEventListener("click",openGameReview);
   el("close-game-review").addEventListener("click",()=>el("game-review-dialog").close());
   el("game-review-dialog").addEventListener("close",closeGameReview);
+  el("game-review-dialog").addEventListener("keydown",handleReplayKey);
   el("replay-current").addEventListener("click",()=>{try{showReplay(JSON.parse(encodeGame(exportGameData())));el("replay-message").textContent="Current game";}catch(e){el("replay-message").textContent=e.message;}});
   el("replay-download").addEventListener("click",downloadRecording);
   el("replay-import").addEventListener("change",e=>{importGameRecording(e.target.files[0]);e.target.value="";});
-  el("replay-prev").addEventListener("click",()=>{if(replayIndex>0){replayIndex--;renderReplayFrame();}});
-  el("replay-next").addEventListener("click",()=>{if(replayIndex<replayFrames.length-1){replayIndex++;renderReplayFrame();}});
-  el("replay-slider").addEventListener("input",e=>{replayIndex=Number(e.target.value);renderReplayFrame();});
+  el("replay-prev").addEventListener("click",()=>seekReplay(replayIndex-1));
+  el("replay-next").addEventListener("click",()=>seekReplay(replayIndex+1));
+  el("replay-slider").addEventListener("input",e=>seekReplay(Number(e.target.value)));
   el("reset-game-lengths").addEventListener("click",()=>{if(confirm("Clear the recorded Standard and Advanced game-length comparison on this device?")){saveGameLengths([]);renderGameLengths();}});
 
 
