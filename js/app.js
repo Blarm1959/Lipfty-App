@@ -4,7 +4,7 @@
   // This is the version of the JavaScript actually running in this tab.
   // Build-info can update while an old tab stays open, so never use that
   // separate file as evidence that the currently executing code is new.
-  const APP_CODE_VERSION = "21.0.7";
+  const APP_CODE_VERSION = "21.0.8";
   function isNewerPublishedVersion(published) {
     if (typeof published !== "string" || !/^\d+\.\d+\.\d+$/.test(published)) return false;
     const currentParts = APP_CODE_VERSION.split(".").map(Number);
@@ -86,7 +86,7 @@
       mode: "computer", level: "standard", version: "spaced", starter: "random",
       player1: "Player", player2: "Player 2", colour1: "red", colour2: "blue",
       clockMinutes: 0, clockIncrement: 0, computerDelay: 2, sound: true, animations: true, language: "en-GB",
-      undo: true, colourDefaultsVersion: 1403
+      finalFour: false, undo: true, colourDefaultsVersion: 1403
     };
   }
   function loadSettings() {
@@ -106,6 +106,7 @@
       // v20.0.9: two spaced-shape rule sets only. Previously saved Easy/Standard
       // modes become the new Standard (Spaced Squares Only), without restoring lines.
       saved.version = saved.version === "advanced" ? "advanced" : "spaced";
+      saved.finalFour = saved.finalFour === true;
       return { ...defaultSettings(), ...saved };
     } catch (_) { return defaultSettings(); }
   }
@@ -301,7 +302,86 @@
     return state.reserve.active.map((colour,i) => colour && i !== exclude && !CORNERS.includes(i) ? i : null).filter(i => i !== null);
   }
   function activeReserveIndices(colour = null, exclude = null) {
-    return ordinaryReserveIndices(exclude).filter(i => !colour || state.reserve.active[i] === colour);
+    return (state.finalFourPhase ? finalFourCorners(state, state.currentPlayer).filter(i=>i!==exclude) : ordinaryReserveIndices(exclude)).filter(i => !colour || reserveColourAt(i) === colour);
+  }
+
+  function reserveColourAt(i) { return state.finalFourPhase ? state.reserve.locked[i] : state.reserve.active[i]; }
+  function finalFourCorners(s,p) { return [keyCorner(p,"move"),keyCorner(p,"jump")].filter(i=>s.reserve.locked[i]); }
+  function finalFourTurn(s) { return 5-CORNERS.filter(i=>s.reserve.locked[i]).length; }
+  function eligibleFinalFour(s) {
+    return !s.finalFourPhase && s.phase==="main" && !s.redeployPiece &&
+      s.qualified.every(Boolean) && s.completedRequirements.every(x=>x.move&&x.jump) &&
+      s.heldRequirements.every(x=>!x.move&&!x.jump) &&
+      !s.reserve.active.some((c,i)=>c&&!CORNERS.includes(i)) &&
+      CORNERS.every(i=>s.reserve.locked[i]) && s.board.filter(Boolean).length===24;
+  }
+  const COMPACT_DIAMONDS=[];
+  for(let r=1;r<5;r++)for(let c=1;c<5;c++)COMPACT_DIAMONDS.push([(r-1)*6+c,r*6+c+1,(r+1)*6+c,r*6+c-1]);
+  function finalFourPatterns(version,turn) {
+    return [...SPACED_SQUARES.map(cells=>({cells,type:"square"})),
+      ...(version==="advanced"?SPACED_DIAMONDS.map(cells=>({cells,type:"diamond"})):[]),
+      ...(turn>=3?R.TIGHT_SQUARES.map(cells=>({cells,type:"tight-square"})):[]),
+      ...(turn>=3&&version==="advanced"?COMPACT_DIAMONDS.map(cells=>({cells,type:"compact-diamond"})):[])];
+  }
+  function finalFourPatternAt(board,to,turn,version) {
+    const colour=board[to]?.colour;
+    return colour&&finalFourPatterns(version,turn).find(p=>p.cells.includes(to)&&p.cells.every(i=>board[i]?.colour===colour));
+  }
+  function enterFinalFour(s,current) {
+    Object.assign(s,{finalFourPhase:true,winner:null,winType:null,winningCells:[],currentPlayer:current,
+      colourChooser:other(current),choosingColour:true,assignedColour:null,selectedReserveIndex:null,
+      selectedBoardIndex:null,legalMoves:new Set(),legalJumps:new Map(),consequence:null,redeployPiece:null,
+      protectedPieceId:null,positionDecisionMessage:"",boardSelectionNotice:""});
+  }
+  function placeFinalFour(index) {
+    const source=state.selectedReserveIndex,actor=state.currentPlayer,colour=state.assignedColour;
+    if(!Number.isInteger(index)||index<0||index>=36||state.board[index]||
+      !finalFourCorners(state,actor).includes(source)||!colour||state.reserve.locked[source]!==colour)return;
+    checkpoint();
+    const turn=finalFourTurn(state);
+    state.board[index]={id:nextPieceId++,colour,pinned:false,special:true,anchor:false};
+    state.reserve.locked[source]=null;
+    countPlayedTurn();playTone("place");clearSelection();
+    state.assignedColour=null;state.selectedReserveIndex=null;
+    const win=finalFourPatternAt(state.board,index,turn,settings.version);
+    if(win){
+      state.winner=actor;state.winType=win.type;state.winningCells=[...win.cells];state.choosingColour=false;
+      stopClock();maybeRecordResult();playTone("win");render();maybeOfferUpdate();return;
+    }
+    if(turn===4){finishDraw();return;}
+    state.currentPlayer=other(actor);state.colourChooser=actor;state.choosingColour=true;
+    render();processFlow();
+  }
+  // Opponent chooses a colour to minimise the recipient's best outcome.
+  // At most four plies; both ordinary and compact wins use the live rules.
+  function finalFourDecision(s) {
+    const board=[...s.board],keys=[0,1].map(p=>finalFourCorners(s,p).map(i=>s.reserve.locked[i]));
+    const memo=new Map(),version=settings.version;
+    const patterns=[null,...[1,2,3,4].map(t=>Array.from({length:36},(_,i)=>finalFourPatterns(version,t).filter(p=>p.cells.includes(i))))];
+    function bestFor(actor,colour,turn) {
+      let score=-Infinity,to=null;
+      const k=keys[actor].indexOf(colour);keys[actor].splice(k,1);
+      for(let i=0;i<36;i++)if(!board[i]){
+        board[i]={colour};
+        const win=patterns[turn][i].some(p=>p.cells.every(j=>board[j]?.colour===colour));
+        const value=win?5-turn:turn===4?0:-search(other(actor),turn+1);
+        board[i]=null;
+        if(value>score){score=value;to=i;}
+        if(score===5-turn)break;
+      }
+      keys[actor].splice(k,0,colour);
+      return {score,to,colour};
+    }
+    function search(actor,turn) {
+      const key=board.map(p=>p?.colour==="black"?"b":p?"w":".").join("")+"|"+keys.map(x=>x.join(",")).join("|")+"|"+actor;
+      if(memo.has(key))return memo.get(key);
+      let score=Infinity;
+      for(const colour of [...keys[actor]]) {score=Math.min(score,bestFor(actor,colour,turn).score);if(score===-(4-turn))break;}
+      memo.set(key,score);return score;
+    }
+    const actor=s.currentPlayer,turn=finalFourTurn(s);
+    if(!s.choosingColour)return bestFor(actor,s.assignedColour,turn);
+    return [...keys[actor]].map(c=>bestFor(actor,c,turn)).sort((a,b)=>a.score-b.score)[0];
   }
 
   function reserveCount(colour) { return activeReserveIndices(colour).length; }
@@ -585,6 +665,7 @@
     if(replayClock)return;
     if (!state.choosingColour || state.winner !== null) return;
     if (!availableChoiceColours().includes(colour)) return;
+    if(state.finalFourPhase&&exactIndex!==null&&!activeReserveIndices(colour).includes(exactIndex))return;
     checkpoint();
 
     if (state.phase === "opening") {
@@ -621,6 +702,7 @@
     settleEarnedCornerOnGameEnd();
     // v19: keep Move/Jump legal while any ordinary reserves remain.
     if(ordinaryReserveIndices().length===0) {
+      if(settings.finalFour&&eligibleFinalFour(state)){enterFinalFour(state,current);render();processFlow();return;}
       if (!finishQualificationForfeit()) {
         state.consequence=null;
         state.redeployPiece=null;
@@ -750,6 +832,7 @@
   function placePiece(index) {
     if(replayClock)return;
     if (state.winner !== null || state.choosingColour || state.board[index]) return;
+    if(state.finalFourPhase){placeFinalFour(index);return;}
     if(forbiddenPatternAction({type:'place',to:index})) {
       state.boardSelectionNotice='Illegal: you must return both Keys before completing a winning pattern.';
       render(); return;
@@ -966,8 +1049,8 @@
   function chooseExactReserve(displayIndex) {
     if(replayClock)return;
     if (!state.choosingColour || state.winner !== null || isComputer(state.colourChooser)) return;
-    if (CORNERS.includes(displayIndex)) return;
-    const colour = state.reserve.active[displayIndex];
+    if (!activeReserveIndices().includes(displayIndex)) return;
+    const colour = reserveColourAt(displayIndex);
     if (!colour) return;
     chooseColour(colour, displayIndex);
   }
@@ -1282,6 +1365,8 @@
       return;
     }
 
+    if(state.finalFourPhase){chooseColour(finalFourDecision(state).colour);return;}
+
     // The mover chooses the extra reserve FOR their opponent, who may Place
     // or Move while both players hold one piece.
     const selfPlacement = false;
@@ -1305,6 +1390,11 @@
   function computerPlay() {
     if(replayClock)return;
     if (!isComputer(state.currentPlayer) || state.choosingColour || state.winner !== null) return;
+    if(state.finalFourPhase){
+      const empties=legalEmptySquares();
+      if(!empties.length){finishIllegalActionForfeit();return;}
+      placePiece(settings.level==="beginner"?empties[Math.floor(Math.random()*empties.length)]:finalFourDecision(state).to);return;
+    }
     if (state.phase === "opening") {
       const choices = ANCHORS.filter(i => !state.board[i]);
       placeOpening(choices[Math.floor(Math.random()*choices.length)]);
@@ -1447,6 +1537,7 @@
       + (state.winner === null && state.boardSelectionNotice ? ` ${state.boardSelectionNotice}` : "");
   }
   function turnStatusText() {
+    if (state.winner === "draw" && state.finalFourPhase && !state.winType) return "Draw — all four Keys played without a win.";
     if (state.winner === "draw") return state.winType==="double-qualification"
       ? "Neither player completed both Move and Jump. No winner."
       : state.winType==="time-unqualified" ? "Clock expired. Neither player eligible to win."
@@ -1456,8 +1547,9 @@
         return `${playerName(state.winner)} wins: opponent could not make a legal required action.`;
       if (state.winType === "qualification") return `${playerName(state.winner)} wins: opponent did not complete both Move and Jump before all ordinary reserves ran out.`;
       if (state.winType === "time") return `${playerName(state.winner)} wins on time.`;
-      return `${playerName(state.winner)} wins${state.winType === "diamond" ? " with a spaced diamond" : state.winType === "square" ? (spacedMode() ? " with a spaced square" : " with a square") : " with four in a row"}.`;
+      return `${playerName(state.winner)} wins${state.winType === "tight-square" ? " with a tight square" : state.winType === "compact-diamond" ? " with a compact diamond" : state.winType === "diamond" ? " with a spaced diamond" : state.winType === "square" ? (spacedMode() ? " with a spaced square" : " with a square") : " with four in a row"}.`;
     }
+    if(state.finalFourPhase){const stage=finalFourTurn(state);return `Final Four ${stage}/4 — ${state.choosingColour?playerName(state.colourChooser)+": choose a Key for "+playerName(state.currentPlayer):playerName(state.currentPlayer)+": PLACE the "+colourName(state.assignedColour)+" Key"}.`;}
     if (state.pendingSwap) return `${playerName(state.pendingSwap.decider)}: accept the first placement or take the position?`;
     if (state.phase === "opening") {
       if (state.choosingColour) return `${playerName(state.colourChooser)}: choose the colour ${playerName(state.currentPlayer)} must place as an Opening Four piece.`;
@@ -1525,12 +1617,17 @@
           const kind=d===keyCorner(player,"move")?"move":"jump";
           const action=kind==="move"?"Move":"Jump";
           const colour=state.reserve.locked[d];
-          const title=`${playerName(player)} — ${action} Key (${kind==="move"?"right":"left"}-hand corner): ${colour?colourName(colour)+" returned":"not returned"}`;
+          const title=`${playerName(player)} — ${action} Key (${kind==="move"?"right":"left"}-hand corner): ${colour?colourName(colour)+(state.finalFourPhase?" available":" returned"):state.finalFourPhase?"played":"not returned"}`;
           btn.classList.add("key-corner");
           btn.setAttribute("aria-label",title);
           btn.title=title;
-          btn.disabled=true;
-          if(colour) btn.appendChild(renderPiece(colour,true));
+          const selectable=state.finalFourPhase&&state.winner===null&&state.choosingColour&&!isComputer(state.colourChooser)&&activeReserveIndices().includes(d);
+          btn.disabled=!selectable;
+          if(colour){
+            const piece=renderPiece(colour,true);btn.appendChild(piece);
+            if(selectable){btn.classList.add("selectable");piece.classList.add("piece--available-reserve");btn.addEventListener("click",()=>chooseExactReserve(d));}
+            if(state.finalFourPhase&&state.winner===null&&!state.choosingColour&&state.selectedReserveIndex===d)piece.classList.add("piece--active-reserve");
+          }
           const label=document.createElement("span");
           label.className="key-corner-label";
           label.textContent=action;
@@ -1756,7 +1853,7 @@
         state.phase === "opening" && state.winner === null && state.openingRemaining[colour] > 0);
       button.setAttribute("aria-label", `${colourName(colour)}${required ? ": colour to use" : ""}`);
       button.querySelector(".mini-piece").classList.toggle("piece--special",
-        state.phase === "opening" || (required && !!state.redeployPiece?.special) ||
+        state.finalFourPhase || state.phase === "opening" || (required && !!state.redeployPiece?.special) ||
         (required && state.selectedReserveIndex !== null && CORNERS.includes(state.selectedReserveIndex)));
       if (required) {
         const actions=currentBoardActions();
@@ -1785,6 +1882,14 @@
         ? "First Move/Jump sets both Key colours. Both Keys must return to win. Normal Moves are reserve-neutral; Jumps retain the two-held exchange."
         : "Complete a Move AND a Jump before you can win. Each earned Key returns immediately; compulsory placements remain required. The top message shows the currently legal actions.";
 
+    if(settings.finalFour)el("quick-win-rule").innerHTML+=" <strong>Final Four:</strong> If both qualify and reserves run out, place the four Keys. Opponent chooses; compact patterns count on turns 3–4.";
+    if(state.finalFourPhase){
+      const stage=Math.min(4,finalFourTurn(state));
+      el("board-note").textContent=`Final Four ${stage}/4 · Place only · ${stage<3?"Spaced patterns only":advancedMode()?"Spaced and compact squares/diamonds":"Spaced and tight squares"}`;
+      el("reserve-heading").textContent=state.winner!==null?"Final Four":state.choosingColour?"Choose opponent’s Key":"Must Place Key";
+      reserveInfoEl.textContent="Only the recipient’s own remaining Keys are available. Alternate placements; the opponent chooses the colour. Only a newly completed pattern wins.";
+      el("qualification-help").textContent="Both players qualified. Corner Keys are now playable; their qualification remains unlocked.";
+    }
     swapBox.hidden = !state.pendingSwap || isComputer(state.pendingSwap?.decider);
     // The obsolete v19 piece-order chooser is retained in hidden markup for
     // compatibility with existing layout tests, but never shown in v20.
@@ -1986,6 +2091,8 @@
         if(!a.completedRequirements[p][kind]&&b.completedRequirements[p][kind])f.events.push(`${replayName(data,p)} earns ${kind} Key`);
         if(a.heldRequirements[p][kind]&&!b.heldRequirements[p][kind])f.events.push(`${replayName(data,p)} returns ${kind} Key`);
       }
+      if(!a.finalFourPhase&&b.finalFourPhase)f.events.push("Final Four begins");
+      if(a.finalFourPhase&&action)f.events.push("Final Four Key "+finalFourTurn(a)+"/4");
       if(!a.sharedQualificationColours&&b.sharedQualificationColours)f.events.push(`${replayColour(data,b.sharedQualificationColours.move)} Move / ${replayColour(data,b.sharedQualificationColours.jump)} Jump`);
     }
     return frames;
@@ -1995,7 +2102,7 @@
     return `${a.turn}. ${replayName(data,a.actor)} · ${replayColour(data,a.colour)} ${a.type} ${a.from===undefined?"":replayCoord(a.from)+" → "}${replayCoord(a.to)}${a.over===undefined?"":" over "+replayCoord(a.over)}${a.phase?" (exchange)":""}`;
   }
   function placementThreats(data,s,colour){
-    const patterns=data.settings.version==="advanced"?[...SPACED_SQUARES,...SPACED_DIAMONDS]:SPACED_SQUARES;
+    const patterns=s.finalFourPhase?finalFourPatterns(data.settings.version,Math.min(4,finalFourTurn(s))).map(p=>p.cells):data.settings.version==="advanced"?[...SPACED_SQUARES,...SPACED_DIAMONDS]:SPACED_SQUARES;
     return [...new Set(patterns.filter(p=>p.filter(i=>s.board[i]?.colour===colour).length===3&&p.filter(i=>!s.board[i]).length===1).map(p=>p.find(i=>!s.board[i])))].sort((a,b)=>a-b);
   }
   function gameLengthEntries(){
@@ -2026,11 +2133,13 @@
   }
   function showReplay(data){
     replayData=validateRecording(data);replayFrames=makeReplayFrames(data);replayIndex=replayFrames.length-1;
+    el("replay-final-four").checked=data.settings.finalFour===true||settings.finalFour===true;
     el("replay-slider").max=String(replayIndex);
     const counts=[{Place:0,Move:0,Jump:0},{Place:0,Move:0,Jump:0}];
     for(const {action:a} of replayFrames)if(a)counts[a.actor][a.type]++;
     el("replay-summary").textContent=`v${data.version} · ${data.settings.version==="advanced"?"Advanced":"Standard"} · ${totalTurns(data.state)} turns · ${data.state.winner===null?"In progress":data.state.winner==="draw"?"Draw":replayName(data,data.state.winner)+" wins"}`;
     el("replay-counts").textContent=counts.map((c,p)=>`${replayName(data,p)}: ${data.state.turnCounts[p]} turns (${c.Place} Place, ${c.Move} Move, ${c.Jump} Jump)`).join("\n");
+    if(data.settings.finalFour)el("replay-summary").textContent+=" · Staged Final Four";
     if(Number.isSafeInteger(data.branch?.turn)&&data.branch.turn>=0&&data.branch.turn<=totalTurns(data.state))el("replay-summary").textContent+=" · Continued from turn "+data.branch.turn;
     const list=el("replay-log");list.replaceChildren();
     for(let i=0;i<replayFrames.length;i++){
@@ -2088,8 +2197,11 @@
     el("replay-slider").value=String(replayIndex);
     el("replay-first").disabled=el("replay-prev").disabled=replayIndex===0;
     el("replay-last").disabled=el("replay-next").disabled=replayIndex===replayFrames.length-1;
-    el("replay-play-from").disabled=s.winner!==null;
-    el("replay-play-from").title=s.winner!==null?"Select an earlier, unfinished turn":"Continue as a new game from this position";
+    const resumeDraw=el("replay-final-four").checked&&eligibleReplayDraw(f);
+    el("replay-final-four").disabled=!!s.finalFourPhase;
+    el("replay-play-from").disabled=s.winner!==null&&!resumeDraw;
+    el("replay-play-from").textContent=resumeDraw?"Continue Final Four":"Play from here";
+    el("replay-play-from").title=s.winner!==null&&!resumeDraw?"Select an earlier, unfinished turn":"Continue as a new game from this position";
     el("replay-position").textContent=`Turn ${totalTurns(s)} of ${totalTurns(data.state)}`;
     el("replay-threats").textContent=["black","white"].map(c=>`${replayColour(data,c)}: ${placementThreats(data,s,c).map(replayCoord).join(", ")||"none"}`).join(" · ");
     const list=el("replay-log");Array.from(list.children).forEach((btn,i)=>{
@@ -2104,15 +2216,16 @@
     currentEl.textContent=s.winner===null?(f.action?name(f.action.actor):"Starting position"):s.winner==="draw"?"Draw":name(s.winner)+" wins";
     statusEl.textContent=actionLabel(data,f.action)+(f.events.length?" · "+f.events.join("; "):"");
     el("board-note").textContent=`${data.settings.version==="advanced"?"Advanced":"Standard"} · Read-only replay · Green: destination · Dashed: source · Amber: jumped piece`;
-    el("reserve-heading").textContent="Reserve colours";
+    if(s.finalFourPhase)el("board-note").textContent+=` · Final Four ${Math.min(4,finalFourTurn(s))}/4`;
+    el("reserve-heading").textContent=s.finalFourPhase?"Key colours":"Reserve colours";
     reserveInfoEl.textContent="Recorded position. Play from here to try a different tactic, or Exit Replay to return to your live game.";
     for(const [c,button] of [["black",blackBtn],["white",whiteBtn]]){
       button.disabled=true;button.classList.toggle("reserve-button--required",s.winner===null&&!s.choosingColour&&s.assignedColour===c);
       button.classList.remove("reserve-button--opening-available");
       button.querySelector("strong").textContent=colour(c);
-      button.querySelector("small").textContent=s.reserve.active.filter((value,i)=>value===c&&!CORNERS.includes(i)).length+" available";
+      button.querySelector("small").textContent=(s.finalFourPhase?finalFourCorners(s,s.currentPlayer).filter(i=>s.reserve.locked[i]===c).length:s.reserve.active.filter((value,i)=>value===c&&!CORNERS.includes(i)).length)+" available";
       button.querySelector(".mini-piece").style.background=replayCss(data,c);
-      button.querySelector(".mini-piece").classList.remove("piece--special");
+      button.querySelector(".mini-piece").classList.toggle("piece--special",!!s.finalFourPhase);
       button.setAttribute("aria-label",colour(c)+" recorded reserve");
     }
     const mapping=s.sharedQualificationColours,ordinary=ordinaryPiecesHeld(s);
@@ -2176,8 +2289,12 @@
   // Branch from the exact displayed decision, not merely its board layout.
   // Keep the prefix (including colour choices and compulsory exchanges) so the
   // new recording still replays from turn zero, without sharing mutable objects.
-  function prepareReplayBranch(data,frame){
-    requireGame(frame&&frame.state.winner===null,"select an unfinished turn");
+  function eligibleReplayDraw(frame){
+    return !!frame?.action&&frame.state.winner==="draw"&&!frame.state.winType&&eligibleFinalFour(frame.state);
+  }
+  function prepareReplayBranch(data,frame,enableFinalFour=data.settings.finalFour===true){
+    const resumeDraw=enableFinalFour&&eligibleReplayDraw(frame);
+    requireGame(frame&&(frame.state.winner===null||resumeDraw),"select an unfinished turn");
     const i=frame.snapshotIndex;
     const raw=JSON.parse(encodeGame({state:frame.state,checkpoints:data.checkpoints.slice(0,i),
       clock:i<data.checkpoints.length?data.checkpoints[i].clock:data.clock}));
@@ -2199,6 +2316,12 @@
     const selected=cloneState(s);
     // Continue historical games under the current immediate-return rule.
     settleEarnedCornerOnGameEnd(selected);
+    cfg.finalFour=!!selected.finalFourPhase||enableFinalFour;
+    if(resumeDraw){
+      const a=frame.action;
+      const next=["two-held-force-second","two-held-move-last"].includes(a.phase)?a.actor:other(a.actor);
+      enterFinalFour(selected,next);
+    }
     let highest=0;
     for(const x of [...checkpoints.map(c=>c.state),selected]){
       for(const piece of [...x.board,x.redeployPiece,x.consequence?.firstHeld?.piece,x.consequence?.secondHeld?.piece]){
@@ -2210,9 +2333,9 @@
       branch:{parentGameId:recordingId(data),turn:totalTurns(selected),version:data.version}};
   }
   function playFromReplay(confirmReplace=false){
-    if(!replayClock||!replayFrames[replayIndex]||replayFrames[replayIndex].state.winner!==null)return false;
+    if(!replayClock||!replayFrames[replayIndex])return false;
     let branch;
-    try{branch=prepareReplayBranch(replayData,replayFrames[replayIndex]);}
+    try{branch=prepareReplayBranch(replayData,replayFrames[replayIndex],el("replay-final-four").checked===true);}
     catch(e){el("replay-message").textContent="Cannot continue this recording: "+e.message;return false;}
     if(confirmReplace&&gameIsInProgress()&&!confirm("Replace the current live game with this new branch? Export the current game first if you want to keep it."))return false;
     clearOpeningDecisionNotice();clearTimeout(timer);
@@ -2266,6 +2389,7 @@
   el("replay-last").addEventListener("click",()=>seekReplay(replayFrames.length-1));
   el("replay-current").addEventListener("click",()=>{try{showReplay(JSON.parse(encodeGame(exportGameData())));el("replay-message").textContent="Current game";}catch(e){el("replay-message").textContent=e.message;}});
   el("replay-download").addEventListener("click",downloadRecording);
+  el("replay-final-four").addEventListener("change",renderReplayFrame);
   el("replay-play-from").addEventListener("click",()=>playFromReplay(true));
   el("replay-import").addEventListener("change",e=>{importGameRecording(e.target.files[0]);e.target.value="";});
   el("replay-prev").addEventListener("click",()=>seekReplay(replayIndex-1));
@@ -2287,10 +2411,11 @@
   function syncDifficulty(){const n=Number(el("difficulty-input").value),names=["","Beginner","Standard","Expert"];el("difficulty-name").textContent=`${n} · ${names[n]}`;}
   function syncClockOptions(){const enabled=Number(fv("clockMinutes")||0)>0;el("clock-increment-field").disabled=!enabled;if(!enabled)sr("clockIncrement","0");}
   function showStep(n){wizardStep=Math.max(0,Math.min(5,n));wizardSteps.forEach((x,i)=>x.hidden=i!==wizardStep);wizardIndicators.forEach((x,i)=>{x.classList.toggle("wizard-progress-step--active",i===wizardStep);x.classList.toggle("wizard-progress-step--complete",i<wizardStep);});wizardDefault.hidden=wizardStep!==0;wizardBack.hidden=wizardStep===0;wizardNext.hidden=wizardStep===5;wizardSave.hidden=false;if(wizardStep===5)summary();}
-  function summary(){const one=fv("gameMode")==="computer",mins=Number(fv("clockMinutes")||0),inc=Number(fv("clockIncrement")||0),clock=mins?`${mins} min each${inc?` + ${inc}s`:""}`:"Clock off";el("setup-summary").textContent=`Lipfty · ${one?"Player vs Computer":"Two players"} · ${COLOURS[fv("colour1")][0]} / ${COLOURS[fv("colour2")][0]} · ${(fv("gameVersion")==="advanced"?"Advanced (Squares + Diamonds)":"Standard (Spaced Squares)")} · ${clock}${one ? ` · Computer play delay ${fv("computerDelay")||"0"}s` : ""}`;}
-  function loadForm(){sr("gameMode",settings.mode);sr("gameVersion",settings.version);el("difficulty-input").value=settings.level==="beginner"?1:settings.level==="expert"?3:2;sr("allowUndo",settings.undo?"yes":"no");sr("colour1",settings.colour1);sr("colour2",settings.colour2);el("setting-player1").value=settings.player1||"Player";el("setting-player2").value=settings.player2||"Player 2";sr("starter",settings.starter);sr("clockMinutes",String(settings.clockMinutes||0));sr("clockIncrement",String(settings.clockIncrement||0));sr("computerDelay",String(settings.computerDelay));el("setting-sound").checked=settings.sound!==false;el("setting-animations").checked=settings.animations!==false;el("setting-language").value=settings.language||"en-GB";syncMode();syncDifficulty();syncClockOptions();showStep(0);}
+  function summary(){const one=fv("gameMode")==="computer",mins=Number(fv("clockMinutes")||0),inc=Number(fv("clockIncrement")||0),clock=mins?`${mins} min each${inc?` + ${inc}s`:""}`:"Clock off";el("setup-summary").textContent=`Lipfty · ${one?"Player vs Computer":"Two players"} · ${COLOURS[fv("colour1")][0]} / ${COLOURS[fv("colour2")][0]} · ${(fv("gameVersion")==="advanced"?"Advanced (Squares + Diamonds)":"Standard (Spaced Squares)")} · ${el("setting-final-four").checked?"Staged Final Four · ":""}${clock}${one ? ` · Computer play delay ${fv("computerDelay")||"0"}s` : ""}`;}
+  function loadForm(){el("setting-final-four").checked=settings.finalFour===true;sr("gameMode",settings.mode);sr("gameVersion",settings.version);el("difficulty-input").value=settings.level==="beginner"?1:settings.level==="expert"?3:2;sr("allowUndo",settings.undo?"yes":"no");sr("colour1",settings.colour1);sr("colour2",settings.colour2);el("setting-player1").value=settings.player1||"Player";el("setting-player2").value=settings.player2||"Player 2";sr("starter",settings.starter);sr("clockMinutes",String(settings.clockMinutes||0));sr("clockIncrement",String(settings.clockIncrement||0));sr("computerDelay",String(settings.computerDelay));el("setting-sound").checked=settings.sound!==false;el("setting-animations").checked=settings.animations!==false;el("setting-language").value=settings.language||"en-GB";syncMode();syncDifficulty();syncClockOptions();showStep(0);}
   function setDefaultForm(){
     const d=defaultSettings();
+    el("setting-final-four").checked=d.finalFour;
     sr("gameMode",d.mode);sr("gameVersion",d.version); el("difficulty-input").value=d.level==="beginner"?1:d.level==="expert"?3:2;
     sr("allowUndo",d.undo?"yes":"no"); sr("colour1",d.colour1); sr("colour2",d.colour2); 
     el("setting-player1").value=d.player1; el("setting-player2").value=d.player2; sr("starter",d.starter);
@@ -2298,7 +2423,7 @@
     el("setting-sound").checked=d.sound; el("setting-animations").checked=d.animations; el("setting-language").value=d.language;
     syncMode(); syncDifficulty(); syncClockOptions();
   }
-  function commitSettings(){const c1=fv("colour1"),c2=fv("colour2");if(!c1||!c2||c1===c2){showStep(1);statusEl.textContent="Choose two different piece colours.";return false;}const n=Number(el("difficulty-input").value);settings={...settings,mode:fv("gameMode"),level:n===1?"beginner":n===3?"expert":"standard",version:fv("gameVersion")==="advanced"?"advanced":"spaced",starter:fv("starter")||"random",player1:el("setting-player1").value.trim()||"Player",player2:el("setting-player2").value.trim()||"Player 2",colour1:c1,colour2:c2,clockMinutes:Number(fv("clockMinutes")||0),clockIncrement:Number(fv("clockIncrement")||0),computerDelay:Number(fv("computerDelay")||0),sound:el("setting-sound").checked,animations:el("setting-animations").checked,language:el("setting-language").value,undo:fv("allowUndo")==="yes",colourDefaultsVersion:1403};saveSettings();settingsDialog.close();startGame();return true;}
+  function commitSettings(){const c1=fv("colour1"),c2=fv("colour2");if(!c1||!c2||c1===c2){showStep(1);statusEl.textContent="Choose two different piece colours.";return false;}const n=Number(el("difficulty-input").value);settings={...settings,mode:fv("gameMode"),level:n===1?"beginner":n===3?"expert":"standard",version:fv("gameVersion")==="advanced"?"advanced":"spaced",finalFour:el("setting-final-four").checked,starter:fv("starter")||"random",player1:el("setting-player1").value.trim()||"Player",player2:el("setting-player2").value.trim()||"Player 2",colour1:c1,colour2:c2,clockMinutes:Number(fv("clockMinutes")||0),clockIncrement:Number(fv("clockIncrement")||0),computerDelay:Number(fv("computerDelay")||0),sound:el("setting-sound").checked,animations:el("setting-animations").checked,language:el("setting-language").value,undo:fv("allowUndo")==="yes",colourDefaultsVersion:1403};saveSettings();settingsDialog.close();startGame();return true;}
   el("settings-button").addEventListener("click",()=>{loadForm();settingsDialog.showModal();});el("close-settings").addEventListener("click",()=>settingsDialog.close());wizardBack.addEventListener("click",()=>showStep(wizardStep-1));wizardNext.addEventListener("click",()=>{if(wizardStep===1&&fv("colour1")===fv("colour2")){statusEl.textContent="Choose two different piece colours.";return;}showStep(wizardStep+1);});wizardDefault.addEventListener("click",setDefaultForm);settingsForm.addEventListener("submit",e=>{e.preventDefault();commitSettings();});
   wizardIndicators.forEach((x,i)=>{x.setAttribute("role","button");x.tabIndex=0;x.addEventListener("click",()=>showStep(i));x.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();showStep(i);}});});
   settingsForm.querySelectorAll('[name="gameMode"]').forEach(x=>x.addEventListener("change",syncMode));el("difficulty-input").addEventListener("input",syncDifficulty);settingsForm.querySelectorAll('[name="clockMinutes"]').forEach(x=>x.addEventListener("change",syncClockOptions));
