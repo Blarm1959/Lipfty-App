@@ -4,7 +4,7 @@
   // This is the version of the JavaScript actually running in this tab.
   // Build-info can update while an old tab stays open, so never use that
   // separate file as evidence that the currently executing code is new.
-  const APP_CODE_VERSION = "21.0.6";
+  const APP_CODE_VERSION = "21.0.7";
   function isNewerPublishedVersion(published) {
     if (typeof published !== "string" || !/^\d+\.\d+\.\d+$/.test(published)) return false;
     const currentParts = APP_CODE_VERSION.split(".").map(Number);
@@ -356,24 +356,23 @@
     return null;
   }
 
-  // A completed qualifying Move/Jump earns its corner return even when an
-  // opponent wins during its compulsory continuation. An immediate win ends
-  // the continuation, so resolve the earned return before showing Game over.
-  function settleEarnedCornerOnGameEnd() {
-    // A Move inside a Jump/Move exchange can earn a second special before
-    // either player has placed their held ordinary piece. Preserve BOTH.
+  // Legacy recordings may contain earned but not yet returned Keys. New live
+  // actions never queue returns. Settle a legacy branch on its cloned state
+  // before resuming play, without editing the original recorded history.
+  function settleEarnedCornerOnGameEnd(s=state) {
     const due = [];
-    if(state.pendingReturnPlayer!==null)
-      due.push({player:state.pendingReturnPlayer, kind:state.pendingReturnKind});
-    if(state.pendingReturnExtra)due.push(state.pendingReturnExtra);
+    if(s.pendingReturnPlayer!=null)
+      due.push({player:s.pendingReturnPlayer, kind:s.pendingReturnKind});
+    if(s.pendingReturnExtra)due.push(s.pendingReturnExtra);
     for(const {player,kind} of due){
-      const held=state.heldRequirements[player]?.[kind];
-      if(!held || !putHeldCorner(player,keyCorner(player,kind),kind))
+      const held=s.heldRequirements[player]?.[kind];
+      if(!s.completedRequirements[player]?.[kind] || !held ||
+          !putHeldCorner(player,keyCorner(player,kind),kind,s))
         throw Error("Designated Key Corner unavailable");
     }
-    state.pendingReturnPlayer=null;
-    state.pendingReturnKind=null;
-    state.pendingReturnExtra=null;
+    s.pendingReturnPlayer=null;
+    s.pendingReturnKind=null;
+    s.pendingReturnExtra=null;
   }
 
   function oppositeColour(colour){return colour==="black"?"white":"black";}
@@ -400,19 +399,17 @@
   function creditQualifyingAction(player,kind,colour=state.assignedColour) {
     if (spacedMode()) lockSharedQualification(kind,colour);
     if (!qualifiesForSpecial(player,kind,colour)) return;
+    // Return the earned Key as part of the legal board action, before
+    // handing over a colour or starting any compulsory playing sequence.
+    if(!putHeldCorner(player,keyCorner(player,kind),kind))
+      throw Error("Designated Key Corner unavailable");
     const flags=state.completedRequirements[player];
     flags[kind]=true;
     state.qualified[player]=flags.move&&flags.jump;
-    if(state.pendingReturnPlayer===null){
-      state.pendingReturnPlayer=player;
-      state.pendingReturnKind=kind;
-    } else if(!state.pendingReturnExtra){
-      state.pendingReturnExtra={player,kind};
-    } else throw Error("More than two simultaneous earned specials");
   }
 
-  // EXPERIMENTAL ONLY: a normal winning formation is illegal while either
-  // special is still held, or while the second return is pending.
+  // A winning action still requires both Keys to have returned BEFORE it.
+  // Old replay snapshots may retain a pending return until resumed.
   function bothSpecialsReturned(player=state.currentPlayer) {
     const held=state.heldRequirements[player];
     return state.qualified[player] && !held.move && !held.jump &&
@@ -478,11 +475,11 @@
     return true;
   }
 
-  function putHeldCorner(player,index,kind=state.pendingReturnKind) {
-    const held=state.heldRequirements[player]?.[kind];
-    if(!held || index!==keyCorner(player,kind) || state.reserve.locked[index]) return false;
-    state.reserve.locked[index]=held.colour;
-    state.heldRequirements[player][kind]=null;
+  function putHeldCorner(player,index,kind=state.pendingReturnKind,s=state) {
+    const held=s.heldRequirements[player]?.[kind];
+    if(!held || index!==keyCorner(player,kind) || s.reserve.locked[index] || s.reserve.active[index]) return false;
+    s.reserve.locked[index]=held.colour;
+    s.heldRequirements[player][kind]=null;
     return true;
   }
 
@@ -620,8 +617,7 @@
   }
 
   function nextNormalTurn(current, chooser, protectedId = null) {
-    // Return earned Keys after the compulsory continuation, as before.
-    // Each player has a fixed Move corner and Jump corner.
+    // New actions already return their Keys; retain legacy snapshot compatibility.
     settleEarnedCornerOnGameEnd();
     // v19: keep Move/Jump legal while any ordinary reserves remain.
     if(ordinaryReserveIndices().length===0) {
@@ -886,10 +882,10 @@
     playTone(isJump ? "jump" : "move");
     clearSelection();
     const mover=state.currentPlayer, responder=other(mover);
-    creditQualifyingAction(mover,isJump?"jump":"move",piece.colour);
     const jumped=isJump?state.board[jump.over]:null;
     if(isJump && !jumped)throw Error("Jumped piece missing");
     if(isJump)state.board[jump.over]=null;
+    creditQualifyingAction(mover,isJump?"jump":"move",piece.colour);
     if(finishWin())return;
 
     if(state.consequence?.type==="two-held-choice"){
@@ -1692,14 +1688,14 @@
           (flags[kind]?" qualification-token--returned":"")+
           (returned?" qualification-token--corner-returned":"");
         token.style.backgroundColor=colourCss(colour);
-        token.title=label+(returned?" earned and returned":flags[kind]?" return pending":" needed");
+        token.title=label+(returned?" earned and returned":" needed");
       }
       const mapping=state.sharedQualificationColours;
       const desc=spacedMode() && !mapping
         ? "First Move/Jump will set both Key colours"
         : [
-          colourName(mapping?.move || "white")+" Move Key "+(flags.move?(held.move?"earned, return pending":"✓"):"needed"),
-          colourName(mapping?.jump || "black")+" Jump Key "+(flags.jump?(held.jump?"earned, return pending":"✓"):"needed")
+          colourName(mapping?.move || "white")+" Move Key "+(flags.move?"✓":"needed"),
+          colourName(mapping?.jump || "black")+" Jump Key "+(flags.jump?"✓":"needed")
         ].join(" · ");
       el("qualification-status-"+player).textContent=desc+(bothSpecialsReturned(player)?" — Unlocked":"");
     }
@@ -1711,7 +1707,7 @@
     renderQualificationPanel();
     el("qualification-help").textContent = spacedMode()
       ? state.sharedQualificationColours
-        ? `${colourName(state.sharedQualificationColours.move)} Move + ${colourName(state.sharedQualificationColours.jump)} Jump earn Keys. Other Moves/Jumps remain legal. Move Key right, Jump Key left. Return both Keys to unlock victory.`
+        ? `${colourName(state.sharedQualificationColours.move)} Move + ${colourName(state.sharedQualificationColours.jump)} Jump earn Keys. Other Moves/Jumps remain legal. Keys return immediately: Move right, Jump left. Return both to unlock victory.`
         : "Each player holds one Key of each colour. The first Move or Jump fixes the Key colours for both players. Move Key right, Jump Key left."
       : "Complete both a Move and a Jump, returning both Keys, before making a winning pattern.";
     renderOrdinaryHeldPieces();
@@ -1787,7 +1783,7 @@
       : state.redeployPiece ? `Place the jumped ${colourName(state.redeployPiece.colour)} piece on a dotted square.`
       : spacedMode()
         ? "First Move/Jump sets both Key colours. Both Keys must return to win. Normal Moves are reserve-neutral; Jumps retain the two-held exchange."
-        : "Complete a Move AND a Jump before you can win. Each earned Key returns after its compulsory placements. The top message shows the currently legal actions.";
+        : "Complete a Move AND a Jump before you can win. Each earned Key returns immediately; compulsory placements remain required. The top message shows the currently legal actions.";
 
     swapBox.hidden = !state.pendingSwap || isComputer(state.pendingSwap?.decider);
     // The obsolete v19 piece-order chooser is retained in hidden markup for
@@ -2129,7 +2125,7 @@
         const token=el("qualification-"+kind+"-piece-"+p),returned=flags[kind]&&!held[kind];
         token.className="piece piece--special qualification-token piece--"+c+(flags[kind]?" qualification-token--returned":"")+(returned?" qualification-token--corner-returned":"");
         token.style.backgroundColor=replayCss(data,c);
-        const label=`${colour(c)} ${kind==="move"?"Move":"Jump"} Key ${returned?"✓":flags[kind]?"earned, return pending":"needed"}`;
+        const label=`${colour(c)} ${kind==="move"?"Move":"Jump"} Key ${returned?"✓":flags[kind]?"earned (historical return pending)":"needed"}`;
         token.title=label;statuses.push(label);
       }
       el("qualification-status-"+p).textContent=mapping?statuses.join(" · ")+(flags.move&&flags.jump&&!held.move&&!held.jump?" — Unlocked":""):"First Move/Jump will set both Key colours";
@@ -2201,6 +2197,8 @@
     requireGame(!cfg.clockMinutes||clock&&Array.isArray(clock.remainingMs)&&clock.remainingMs.length===2&&clock.remainingMs.every(n=>Number.isFinite(n)&&n>=0)&&[null,0,1].includes(clock.activePlayer),"missing or invalid recorded clock");
     const checkpoints=raw.checkpoints.map(x=>({state:cloneState(x.state),clock:x.clock}));
     const selected=cloneState(s);
+    // Continue historical games under the current immediate-return rule.
+    settleEarnedCornerOnGameEnd(selected);
     let highest=0;
     for(const x of [...checkpoints.map(c=>c.state),selected]){
       for(const piece of [...x.board,x.redeployPiece,x.consequence?.firstHeld?.piece,x.consequence?.secondHeld?.piece]){

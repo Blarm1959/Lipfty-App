@@ -1,7 +1,7 @@
 {
-  "version": "21.0.6",
-  "tag": "v21.0.6",
-  "commit": "5336c9cc4491e5e0194bfd9ee4cb8a352eb94f25",
-  "builtUtc": "2026-12-25T23:59:23.0346391Z",
+  "version": "21.0.7",
+  "tag": "v21.0.7",
+  "commit": "f18652e70ba89ec2dbdee8a59b998f4f736416ed",
+  "builtUtc": "2026-12-26T17:53:51.2850166Z",
   "notes": "Build metadata recorded by ProjectRelease.ps1."
 }
