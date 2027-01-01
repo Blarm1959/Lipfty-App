@@ -140,3 +140,53 @@
   html:not(.replay-mode) .action-bar .button { min-height:40px; padding:4px 10px; font-size:.78rem; }
   html:not(.replay-mode) .action-bar-centre { justify-content:flex-end; gap:5px; }
 }
+
+/* v21.0.10 — desktop: keep both held-piece rows above the action bar.
+   The two colour choices share one row, and the cards have less vertical
+   padding. Leave the board, mobile layout and replay sizing unchanged. */
+@media(min-width:901px) {
+  html:not(.replay-mode) .game-stage {
+    row-gap:8px;
+    /* Very short windows / large zoom: allow access instead of clipping. */
+    overflow-y:auto;
+    scrollbar-width:thin;
+  }
+  html:not(.replay-mode) .reserve-panel,
+  html:not(.replay-mode) .qualification-panel {
+    padding:8px 10px;
+    min-width:0;
+  }
+  html:not(.replay-mode) .reserve-panel h2,
+  html:not(.replay-mode) .qualification-panel h2 {
+    margin:0 0 6px;
+  }
+  html:not(.replay-mode) .reserve-panel .reserve-grid {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:6px;
+  }
+  html:not(.replay-mode) .reserve-panel .reserve-button {
+    min-width:0;
+    padding:5px 6px;
+    gap:6px;
+  }
+  html:not(.replay-mode) .reserve-button span:last-child {
+    min-width:0;
+    overflow-wrap:anywhere;
+  }
+  html:not(.replay-mode) .reserve-info {
+    margin:6px 0 0;
+    line-height:1.25;
+  }
+  html:not(.replay-mode) .qualification-help {
+    margin:0 0 6px;
+    line-height:1.25;
+  }
+  html:not(.replay-mode) .qualification-rows { gap:5px; }
+  html:not(.replay-mode) .qualification-row { padding:5px 6px; }
+  html:not(.replay-mode) .qualification-copy { gap:1px; }
+  html:not(.replay-mode) .held-pieces {
+    margin-top:6px;
+    padding-top:5px;
+    gap:4px;
+  }
+}

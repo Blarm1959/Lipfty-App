@@ -39,7 +39,13 @@
     qualification.style.marginTop = "";
     fitPhoneBoard();
     if (!desktop.matches) return;
-    const spare = board.getBoundingClientRect().bottom -
+    // Never let decorative alignment push either held-piece row below
+    // the visible game stage. A short window can scroll, but alignment
+    // should not introduce any additional overflow.
+    const boardBottom=board.getBoundingClientRect().bottom;
+    const stageRect=stage.getBoundingClientRect?.();
+    const stageBottom=stageRect ? stageRect.bottom-(stage.scrollTop||0)-2 : Infinity;
+    const spare = Math.min(boardBottom,stageBottom) -
       qualification.getBoundingClientRect().bottom;
     if (spare > 1) qualification.style.marginTop = `${Math.round(spare)}px`;
   }
@@ -54,6 +60,7 @@
   if (typeof ResizeObserver === "function") {
     const observer = new ResizeObserver(scheduleAlign);
     observer.observe(board);
+    observer.observe(stage);
     observer.observe(reserve);
     observer.observe(qualification);
     for (const selector of [".app-header",".turn-message-card",".player-status-card",".chess-clock-panel",".action-bar","#swap-box"]) {
