@@ -4,7 +4,7 @@
   // This is the version of the JavaScript actually running in this tab.
   // Build-info can update while an old tab stays open, so never use that
   // separate file as evidence that the currently executing code is new.
-  const APP_CODE_VERSION = "21.0.8";
+  const APP_CODE_VERSION = "21.0.9";
   function isNewerPublishedVersion(published) {
     if (typeof published !== "string" || !/^\d+\.\d+\.\d+$/.test(published)) return false;
     const currentParts = APP_CODE_VERSION.split(".").map(Number);
@@ -41,6 +41,7 @@
   const blackBtn = el("choose-black");
   const whiteBtn = el("choose-white");
   const undoBtn = el("undo");
+  const redoBtn = el("redo");
   const swapBox = el("swap-box");
   const jumpChoiceBox = el("jump-choice-box");
   const openingDecisionDialog = el("opening-decision-dialog");
@@ -73,6 +74,7 @@
   let nextPieceId = 1;
   let state;
   let history = [];
+  let redoHistory = [];
   let timer = null;
   let clockInterval = null;
   let clockRemainingMs = [0, 0];
@@ -264,6 +266,7 @@
   function checkpoint() {
     if (state.winner !== null) return;
     if (settings.undo) settleClock();
+    redoHistory = []; // A new decision replaces the undone future.
     const snap=recordSnapshot();
     gameCheckpoints.push(snap);
     if (settings.undo) {
@@ -282,20 +285,37 @@
     if (!canUndo()) return;
     clearOpeningDecisionNotice();
     clearTimeout(timer);
+    settleClock();
+    const future={snapshot:recordSnapshot(),nextId:nextPieceId,history:[],checkpoints:[]};
     rollbackResult();
     let snap;
-    // Return to a human decision, so the computer cannot immediately replay it.
-    do { snap = history.pop(); } while (isComputer(undoActor(snap.state)));
-
+    // Undo and Redo use the same decision boundary, including computer replies.
+    do { snap = history.pop(); future.history.unshift(snap); } while (isComputer(undoActor(snap.state)));
     const branch=gameCheckpoints.indexOf(snap);
-    if(branch>=0)gameCheckpoints.length=branch;
-    state = snap.state;
+    if(branch>=0)future.checkpoints=gameCheckpoints.splice(branch);
+    redoHistory.push(future);
+    state = cloneState(snap.state);
     // Selection is a transient input gesture, not part of the board position.
-    // Re-selecting the restored source used to toggle it OFF, so a retry of
-    // a Jump could silently become a Place. Start every Undo unselected.
     clearSelection();
     restoreClock(snap.clock);
     render(); processFlow();
+  }
+  function canRedo() { return settings.undo && redoHistory.length>0; }
+  function redo() {
+    if(replayClock||!canRedo())return;
+    clearOpeningDecisionNotice();
+    clearTimeout(timer);
+    const future=redoHistory.pop();
+    rollbackResult();
+    history.push(...future.history);
+    if(history.length>60)history.splice(0,history.length-60);
+    gameCheckpoints.push(...future.checkpoints);
+    state=cloneState(future.snapshot.state);
+    nextPieceId=future.nextId;
+    clearSelection();
+    restoreClock(future.snapshot.clock);
+    if(state.winner!==null)maybeRecordResult();
+    render();processFlow();
   }
 
   function ordinaryReserveIndices(exclude = null) {
@@ -1895,6 +1915,7 @@
     // compatibility with existing layout tests, but never shown in v20.
     jumpChoiceBox.hidden = true;
     undoBtn.disabled = !canUndo();
+    redoBtn.disabled = !canRedo();
     renderBoard();
   }
 
@@ -1908,7 +1929,7 @@
   function startGame() {
     if(replayClock)return;
     clearOpeningDecisionNotice();
-    clearTimeout(timer); resultRecorded=false; recordedResult=null; nextPieceId=1; history=[]; resetGameRecording(); state=freshState();
+    clearTimeout(timer); resultRecorded=false; recordedResult=null; nextPieceId=1; history=[]; redoHistory=[]; resetGameRecording(); state=freshState();
     applyColours(); initialiseClock(); gameCheckpoints.push(recordSnapshot()); render(); processFlow();
   }
 
@@ -1940,6 +1961,7 @@
   function restoreClock(snap){ if(clockInterval) clearInterval(clockInterval); clockInterval=null; const initial=clockEnabled()?Number(settings.clockMinutes)*60000:0; clockRemainingMs=snap?.remainingMs?[...snap.remainingMs]:[initial,initial]; clockActivePlayer=Number.isInteger(snap?.activePlayer)?snap.activePlayer:null; clockLastTick=clockActivePlayer===null?null:Date.now(); }
   function finishTimeLoss(expired){
     if(!state || state.winner!==null) return;
+    redoHistory=[];
     settleEarnedCornerOnGameEnd();
     clockRemainingMs[expired]=0;
     const remaining=other(expired);
@@ -1989,7 +2011,7 @@
   function jumpToEndTest(){
     if(replayClock)return;
     clearOpeningDecisionNotice();
-    clearTimeout(timer); resultRecorded=false; recordedResult=null; nextPieceId=1; history=[]; resetGameRecording(); state=freshState();
+    clearTimeout(timer); resultRecorded=false; recordedResult=null; nextPieceId=1; history=[]; redoHistory=[]; resetGameRecording(); state=freshState();
     state.phase="main"; state.openingPlaced=4; state.openingRemaining={black:0,white:0}; state.swapDone=true;
     state.board=Array(36).fill(null);
     const fallback=[[1,"black"],[2,"white"],[3,"white"],[4,"black"],[8,"black"],[11,"white"],[12,"black"],[14,"white"],[15,"black"],[16,"black"],[17,"white"],[19,"black"],[20,"black"],[21,"white"],[22,"white"],[23,"black"],[24,"white"],[25,"white"],[26,"white"],[27,"black"],[29,"white"],[31,"black"],[33,"black"],[34,"white"]];
@@ -2260,7 +2282,7 @@
   function setReplayMode(active){
     document.documentElement.classList.toggle("replay-mode",active);
     el("live-rules").hidden=active;el("game-review-panel").hidden=!active;
-    el("new-game").hidden=active;undoBtn.hidden=active;
+    el("new-game").hidden=active;undoBtn.hidden=active;redoBtn.hidden=active;
     el("close-game-review").hidden=!active;el("replay-controls").hidden=!active;
     el("settings-button").disabled=active;
     el("game-review-button").textContent=active?"Exit Replay":"Games";
@@ -2339,7 +2361,7 @@
     catch(e){el("replay-message").textContent="Cannot continue this recording: "+e.message;return false;}
     if(confirmReplace&&gameIsInProgress()&&!confirm("Replace the current live game with this new branch? Export the current game first if you want to keep it."))return false;
     clearOpeningDecisionNotice();clearTimeout(timer);
-    resultRecorded=false;recordedResult=null;history=[];
+    resultRecorded=false;recordedResult=null;history=[];redoHistory=[];
     resetGameRecording();
     settings=branch.settings;state=branch.state;nextPieceId=branch.nextId;
     gameCheckpoints=branch.checkpoints;gameBranch=branch.branch;
@@ -2382,6 +2404,7 @@
     dismissOpeningDecision();
   });
   undoBtn.addEventListener("click",undo);
+  redoBtn.addEventListener("click",redo);
   el("game-review-button").addEventListener("click",openGameReview);
   el("close-game-review").addEventListener("click",closeGameReview);
   document.addEventListener("keydown",event=>{if(replayClock&&!el("help-dialog").open)handleReplayKey(event);});

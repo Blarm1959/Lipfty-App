@@ -97,3 +97,46 @@
 .cell.key-corner:not(:has(.piece)) .key-corner-label { bottom:auto; }
 
 .cell.key-corner.selectable { cursor:pointer; }
+
+/* v21.0.9 — portrait phone: fit the full game without losing information.
+   Keep the live controls compact; replay retains its scrollable detail view. */
+.action-bar-centre { display:flex; justify-content:center; align-items:center; gap:6px; }
+@media(max-width:560px) {
+  html:not(.replay-mode) .app-shell { padding:4px 8px; min-height:100dvh; }
+  html:not(.replay-mode) .app-header { min-height:38px; gap:6px; margin-bottom:3px; }
+  html:not(.replay-mode) .app-header h1 { font-size:1.65rem; }
+  html:not(.replay-mode) .header-actions { gap:5px; }
+  html:not(.replay-mode) .header-actions .icon-button { height:36px; width:36px; }
+  html:not(.replay-mode) .header-actions .game-review-button { width:auto; padding:0 9px; font-size:.83rem!important; }
+  html:not(.replay-mode) .game-layout { grid-template-columns:minmax(86px,.8fr) minmax(0,1fr) minmax(0,1fr); gap:4px; }
+  html:not(.replay-mode) .board-frame { width:min(100%,var(--phone-board-size,100%)); }
+  html:not(.replay-mode) .turn-message-card { min-height:29px; padding:4px 6px; }
+  html:not(.replay-mode) .turn-message-card p { font-size:.76rem; line-height:1.18; }
+  html:not(.replay-mode) .player-status-card { grid-column:1!important; min-height:45px; padding:4px 5px; border-left-width:4px; overflow-wrap:anywhere; }
+  html:not(.replay-mode) .player-status-card strong { font-size:.83rem; }
+  html:not(.replay-mode) .reserve-panel { min-height:45px; }
+  html:not(.replay-mode) .reserve-panel .reserve-button { min-height:45px; padding:3px 4px; gap:4px; }
+  html:not(.replay-mode) .reserve-panel .reserve-button .mini-piece { width:22px!important; height:22px!important; min-width:22px; flex-basis:22px; }
+  html:not(.replay-mode) .reserve-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  html:not(.replay-mode) .reserve-button span:last-child { min-width:0; }
+  html:not(.replay-mode) .reserve-button strong { font-size:.69rem; overflow-wrap:anywhere; }
+  html:not(.replay-mode) .reserve-button small { font-size:.62rem; line-height:1.14; }
+  html:not(.replay-mode) .qualification-panel { padding:6px; }
+  html:not(.replay-mode) .qualification-panel h2 { font-size:.79rem; margin:0 0 4px; }
+  html:not(.replay-mode) .qualification-rows { grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; }
+  html:not(.replay-mode) .qualification-row { padding:4px; gap:4px; align-items:center; }
+  html:not(.replay-mode) .qualification-row .qualification-token { width:19px!important; height:19px!important; flex-basis:19px; border-width:2px; }
+  html:not(.replay-mode) .qualification-token--corner-returned::after { width:12px; height:12px; font-size:9px; right:-4px; bottom:-4px; }
+  html:not(.replay-mode) .qualification-copy { gap:1px; }
+  html:not(.replay-mode) .qualification-copy strong { font-size:.76rem; line-height:1.14; }
+  html:not(.replay-mode) .qualification-copy small { font-size:.72rem; line-height:1.15; overflow-wrap:anywhere; }
+  html:not(.replay-mode) .held-pieces { grid-template-columns:repeat(2,minmax(0,1fr)); margin-top:5px; padding-top:4px; gap:3px 5px; }
+  html:not(.replay-mode) .held-pieces__heading { grid-column:1/-1; font-size:.68rem; }
+  html:not(.replay-mode) .held-pieces__row { grid-template-columns:minmax(0,1fr) 15px minmax(0,1fr); font-size:.70rem; gap:3px; }
+  html:not(.replay-mode) .held-pieces__token.piece { width:15px!important; height:15px!important; }
+  html:not(.replay-mode) .chess-clock-card { min-height:33px; padding:2px 4px; }
+  html:not(.replay-mode) .chess-clock-card strong { font-size:.94rem; }
+  html:not(.replay-mode) .action-bar { grid-template-columns:auto 1fr; min-height:44px; gap:5px; padding:3px 5px; }
+  html:not(.replay-mode) .action-bar .button { min-height:40px; padding:4px 10px; font-size:.78rem; }
+  html:not(.replay-mode) .action-bar-centre { justify-content:flex-end; gap:5px; }
+}
